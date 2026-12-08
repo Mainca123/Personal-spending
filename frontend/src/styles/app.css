@@ -848,9 +848,21 @@ article.tx.tx-cancelled {
   margin-top: -19px;
   box-shadow: 0 0 0 4px #fcfdf9;
 }
+.mobile .filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.mobile .filters input[type="search"] {
+  flex: 1 1 calc(100% - 92px);
+  min-width: 0;
+}
+.mobile .filters .btn {
+  flex: 0 0 auto;
+}
 .mobile .filters select {
-  flex: 1;
-  min-width: 100px;
+  flex: 1 1 calc(50% - 6px);
+  min-width: 0;
 }
 @media (max-width: 767px) {
   .auth {
