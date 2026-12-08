@@ -16,10 +16,6 @@ const Goals = lazy(() => import("./features/goals/GoalsPage"));
 const Reflections = lazy(
   () => import("./features/reflections/ReflectionsPage"),
 );
-function AdminRoute() {
-  const admin = useAuth((s) => s.session?.user.role === "admin");
-  return admin ? <AdminPage /> : <Navigate to="/" replace />;
-}
 function ProtectedRoute() {
   const session = useAuth((s) => s.session),
     [ready, setReady] = useState(false),
@@ -39,19 +35,44 @@ function ProtectedRoute() {
     };
   }, [attempt]);
   if (!ready) return <p className="splash">Đang kiểm tra phiên đăng nhập…</p>;
-  return session ? (
-    <AppShell key={session.user.id} />
-  ) : (
-    <Suspense fallback={<p className="splash">Đang tải…</p>}>
-      <AuthPage
-        sessionError={error}
-        retry={() => {
-          setError(null);
-          setReady(false);
-          setAttempt(attempt + 1);
-        }}
-      />
-    </Suspense>
+  if (!session) {
+    return (
+      <Suspense fallback={<p className="splash">Đang tải…</p>}>
+        <AuthPage
+          sessionError={error}
+          retry={() => {
+            setError(null);
+            setReady(false);
+            setAttempt(attempt + 1);
+          }}
+        />
+      </Suspense>
+    );
+  }
+  if (session.user.role === "admin") {
+    return (
+      <Suspense fallback={<p className="splash">Đang tải…</p>}>
+        <Routes>
+          <Route path="/admin" element={<AdminPage key={session.user.id} />} />
+          <Route path="*" element={<Navigate to="/admin" replace />} />
+        </Routes>
+      </Suspense>
+    );
+  }
+  return (
+    <Routes>
+      <Route element={<AppShell key={session.user.id} />}>
+        <Route index element={<Dashboard />} />
+        <Route path="expenses" element={<Expenses />} />
+        <Route path="banks" element={<Banks />} />
+        <Route path="budgets" element={<Budgets />} />
+        <Route path="qr" element={<Scanner />} />
+        <Route path="goals" element={<Goals />} />
+        <Route path="reflections" element={<Reflections />} />
+        <Route path="settings" element={<SettingsPage />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Route>
+    </Routes>
   );
 }
 useAuth.subscribe((next, prev) => {
@@ -60,20 +81,7 @@ useAuth.subscribe((next, prev) => {
 export default function App() {
   return (
     <>
-      <Routes>
-        <Route element={<ProtectedRoute />}>
-          <Route index element={<Dashboard />} />
-          <Route path="expenses" element={<Expenses />} />
-          <Route path="banks" element={<Banks />} />
-          <Route path="budgets" element={<Budgets />} />
-          <Route path="qr" element={<Scanner />} />
-          <Route path="goals" element={<Goals />} />
-          <Route path="reflections" element={<Reflections />} />
-          <Route path="settings" element={<SettingsPage />} />
-          <Route path="admin" element={<AdminRoute />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Route>
-      </Routes>
+      <ProtectedRoute />
       <Toast />
     </>
   );

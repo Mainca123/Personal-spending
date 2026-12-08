@@ -476,6 +476,12 @@ it("locks the seeded admin password and restricts all admin routes", async () =>
     for (const res of [
       await call("GET", "/admin/users", undefined, auth),
       await call("GET", "/admin/reset-requests", undefined, auth),
+      await call(
+        "PATCH",
+        "/admin/users/" + user.id + "/lock",
+        { isLocked: true },
+        auth,
+      ),
       await call("POST", reset, { newPassword: "new-password" }, auth),
     ]) {
       expect(res.statusCode).toBe(403);
@@ -563,7 +569,7 @@ it("deduplicates forgot-password requests and atomically resolves them on admin 
   const search = () =>
     data(
       "GET",
-      "/admin/users?search=RESET%20TESTER",
+      "/admin/users?search=RESET%40EXAMPLE",
       undefined,
       admin.accessToken,
     );
@@ -623,6 +629,108 @@ it("deduplicates forgot-password requests and atomically resolves them on admin 
     "pending",
     "resolved",
   ]);
+});
+
+it("paginates literal email matches with pending resets first, then newest users", async () => {
+  const { pool } = await import("../src/config/db.js");
+  const emails = ["old@page.test", "middle@page.test", "new%_@page.test"];
+  for (const [i, email] of [...emails, "newXY@elsewhere.test"].entries()) {
+    await pool.query(
+      "INSERT INTO users (email, full_name, password_hash, created_at) VALUES ($1, $2, $3, $4)",
+      [email, "page.test", "unused", new Date(Date.UTC(2026, 0, i + 1))],
+    );
+  }
+  await data("POST", "/auth/forgot-password", { email: emails[0] }, "");
+  const admin = (await login("admin", "Admin0973@")).json().data.accessToken;
+  const list = async (query: string) => {
+    const res = await call("GET", "/admin/users?" + query, undefined, admin);
+    expect(res.statusCode, res.body).toBe(200);
+    return res.json();
+  };
+  const row = (email: string, pendingReset: boolean) => ({
+    id: expect.any(String),
+    email,
+    fullName: "page.test",
+    role: "user",
+    isLocked: false,
+    createdAt: expect.any(String),
+    pendingReset,
+  });
+  expect(await list("search=PAGE.TES&limit=2")).toEqual({
+    success: true,
+    data: [row(emails[0], true), row(emails[2], false)],
+    meta: { page: 1, limit: 2, total: 3 },
+  });
+  expect(await list("search=page.tes&limit=2&page=2")).toMatchObject({
+    data: [row(emails[1], false)],
+    meta: { page: 2, limit: 2, total: 3 },
+  });
+  expect(await list("search=page.tes&limit=2&page=3")).toMatchObject({
+    data: [],
+    meta: { page: 3, limit: 2, total: 3 },
+  });
+  for (const search of ["%", "_"]) {
+    expect(await list("search=" + encodeURIComponent(search))).toMatchObject({
+      data: [row(emails[2], false)],
+      meta: { page: 1, limit: 15, total: 1 },
+    });
+  }
+  for (const invalid of ["page=0", "limit=0", "limit=51", "page=1.5"]) {
+    const res = await call("GET", "/admin/users?" + invalid, undefined, admin);
+    expect(res.statusCode).toBe(400);
+  }
+});
+
+it("blocks login, refresh and existing access tokens while locked, and keeps old refresh tokens revoked after unlock", async () => {
+  const email = "lock-test@example.com";
+  const password = "correct-password";
+  const first = await call(
+    "POST",
+    "/auth/register",
+    { email, password, fullName: "Lock Test" },
+    "",
+  );
+  const second = await login(email, password);
+  const { user, accessToken } = first.json().data;
+  const admin = (await login("admin", "Admin0973@")).json().data;
+  const path = "/admin/users/" + user.id + "/lock";
+  const setLock = (isLocked: boolean) =>
+    data("PATCH", path, { isLocked }, admin.accessToken);
+  expect(await setLock(true)).toEqual({
+    ok: true, userId: user.id, isLocked: true,
+  });
+  const matches = await data(
+    "GET", "/admin/users?search=lock-test", undefined, admin.accessToken,
+  );
+  expect(matches).toEqual([expect.objectContaining({ id: user.id, isLocked: true })]);
+  for (const res of [
+    await login(email, password),
+    await refresh(first.cookies[0].value),
+    await call("GET", "/auth/me", undefined, accessToken),
+    await call("GET", "/categories", undefined, accessToken),
+  ]) {
+    expect(res.statusCode).toBe(403);
+    expect(res.json().error).toEqual({
+      code: "ACCOUNT_LOCKED",
+      message: "Tài khoản của bạn đã bị khóa. Vui lòng liên hệ quản trị viên.",
+    });
+  }
+  expect(await setLock(false)).toEqual({
+    ok: true, userId: user.id, isLocked: false,
+  });
+  for (const session of [first, second])
+    expect((await refresh(session.cookies[0].value)).statusCode).toBe(401);
+  const fresh = await login(email, password);
+  expect(fresh.statusCode).toBe(200);
+  expect((await refresh(fresh.cookies[0].value)).statusCode).toBe(200);
+  const denied = await call(
+    "PATCH",
+    "/admin/users/" + admin.user.id + "/lock",
+    { isLocked: true },
+    admin.accessToken,
+  );
+  expect(denied.statusCode).toBe(403);
+  expect(denied.json().error.message).toBe("Không thể khóa tài khoản quản trị viên.");
 });
 
 it("links a bank by code alone and prevents duplicate empty accounts per user and bank", async () => {

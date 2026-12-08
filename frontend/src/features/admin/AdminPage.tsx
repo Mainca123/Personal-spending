@@ -1,149 +1,171 @@
 import { useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { LogOut } from "lucide-react";
 import {
   AdaptiveDialog,
   Badge,
   Button,
-  Card,
   Empty,
   ErrorText,
   notify,
 } from "../../components/ui";
 import { PasswordInput } from "../../components/ui/PasswordInput";
-import { apiClient, useAuth } from "../../lib/api";
-import { refreshResources, useData } from "../../lib/data";
-import { dateTime } from "../../lib/format";
+import { apiClient, logout } from "../../lib/api";
 import type { User } from "../../lib/types";
 
-interface ResetRequest {
-  id: string;
-  userId: string | null;
-  email: string;
-  note?: string;
-  status?: string;
+interface AdminUser extends User {
+  isLocked: boolean;
   createdAt: string;
+  pendingReset: boolean;
 }
 
-interface ResetTarget {
-  userId: string;
-  email: string;
-  requestId?: string;
-}
+const pageSize = 15;
+const usersKey = ["admin", "users"] as const;
 
 export default function AdminPage() {
-  const adminId = useAuth((s) => s.session!.user.id);
   const [search, setSearch] = useState("");
-  const [target, setTarget] = useState<ResetTarget | null>(null);
-  const requests = useData<ResetRequest[]>("/admin/reset-requests");
-  const users = useData<User[]>(
-    "/admin/users?search=" + encodeURIComponent(search),
-  );
-  const pending = requests.data?.filter(
-    (r) => !r.status || r.status === "pending",
-  );
-  const openRequest = useMutation({
-    mutationFn: async (request: ResetRequest): Promise<ResetTarget> => {
-      let userId = request.userId;
-      if (!userId) {
-        const matches = await apiClient.get<User[]>(
-          "/admin/users?search=" + encodeURIComponent(request.email),
-        );
-        const user = matches.find(
-          (u) => u.email.toLowerCase() === request.email.toLowerCase(),
-        );
-        if (!user)
-          throw new Error(
-            "Không tìm thấy tài khoản cho " + request.email + ".",
-          );
-        if (user.role === "admin")
-          throw new Error("Không thể đặt lại mật khẩu quản trị viên.");
-        userId = user.id;
-      }
-      return { userId, email: request.email, requestId: request.id };
+  const [page, setPage] = useState(1);
+  const [target, setTarget] = useState<AdminUser | null>(null);
+  const queryClient = useQueryClient();
+  const signOut = useMutation({ mutationFn: logout });
+  const users = useQuery({
+    queryKey: [...usersKey, search, page],
+    queryFn: () => {
+      const params = new URLSearchParams({
+        search,
+        page: String(page),
+        limit: String(pageSize),
+      });
+      return apiClient.list<AdminUser>("/admin/users?" + params);
     },
-    onSuccess: setTarget,
   });
+  const meta = users.data?.meta;
+  const pages = meta ? Math.max(1, Math.ceil(meta.total / meta.limit)) : 1;
+  const lock = useMutation({
+    mutationFn: (user: AdminUser) =>
+      apiClient.patch("/admin/users/" + encodeURIComponent(user.id) + "/lock", {
+        isLocked: !user.isLocked,
+      }),
+    onSuccess: async (_, user) => {
+      notify((user.isLocked ? "Đã mở khóa " : "Đã khóa ") + user.email + ".");
+      await queryClient.invalidateQueries({ queryKey: usersKey });
+    },
+    onError: (error) => notify(error.message),
+  });
+
   return (
-    <>
-      <h1>Quản trị</h1>
-      <Card className="admin-section">
-        <h2>Yêu cầu quên mật khẩu đang chờ</h2>
-        <ErrorText error={requests.error || openRequest.error} />
-        {requests.isLoading && <p>Đang tải yêu cầu…</p>}
-        {pending?.length === 0 && <Empty>Không có yêu cầu đang chờ.</Empty>}
-        {pending?.map((r) => {
-          const user = users.data?.find((u) => u.id === r.userId);
-          return (
-            <article className="admin-row" key={r.id}>
-              <div>
-                <strong>{r.email}</strong>
-                {r.createdAt && <small>{dateTime(r.createdAt)}</small>}
-                {r.note && <p>{r.note}</p>}
-              </div>
-              <Button
-                disabled={
-                  openRequest.isPending ||
-                  r.userId === adminId ||
-                  user?.role === "admin"
-                }
-                onClick={() => openRequest.mutate(r)}
-              >
-                Cấp mật khẩu mới
-              </Button>
-            </article>
-          );
-        })}
-      </Card>
-      <Card className="admin-section">
-        <h2>Danh sách người dùng</h2>
-        <form
-          className="filters"
-          role="search"
-          onSubmit={(e) => {
-            e.preventDefault();
-            setSearch(
-              String(new FormData(e.currentTarget).get("search")).trim(),
-            );
-          }}
-        >
-          <input
-            type="search"
-            name="search"
-            aria-label="Tìm người dùng"
-            placeholder="Tìm theo tên hoặc email"
-            onChange={(e) => {
-              if (!e.target.value) setSearch("");
+    <div className="admin-portal">
+      <header className="admin-header">
+        <div className="admin-toolbar">
+          <h1>Quản trị</h1>
+          <form
+            role="search"
+            className="admin-search"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const form = new FormData(event.currentTarget);
+              const term = String(form.get("search") ?? "").trim();
+              if (term === search && page === 1) void users.refetch();
+              setSearch(term);
+              setPage(1);
             }}
-          />
-          <Button type="submit">Tìm</Button>
-        </form>
+          >
+            <input
+              type="search"
+              name="search"
+              aria-label="Tìm gần đúng theo email"
+              placeholder="Tìm gần đúng theo email..."
+            />
+            <Button type="submit" className="primary">
+              Tìm
+            </Button>
+          </form>
+          <Button
+            className="admin-logout"
+            disabled={signOut.isPending}
+            onClick={() => signOut.mutate()}
+          >
+            <LogOut size={16} aria-hidden="true" /> Đăng xuất
+          </Button>
+        </div>
+      </header>
+      <main className="admin-main">
+        <ErrorText error={signOut.error} />
+        <h2 id="admin-accounts">Danh sách tài khoản</h2>
         <ErrorText error={users.error} />
-        {users.isLoading && <p>Đang tải người dùng…</p>}
-        {users.data?.length === 0 && <Empty>Không tìm thấy người dùng.</Empty>}
-        {users.data?.map((user) => (
-          <article className="admin-row" key={user.id}>
-            <div>
-              <strong>{user.fullName}</strong>
-              <small>{user.email}</small>
-            </div>
-            {user.role === "admin" ? (
-              <Badge>Quản trị viên</Badge>
+        {users.isLoading && <p role="status">Đang tải tài khoản…</p>}
+        {users.data && (
+          <>
+            {users.data.data.length ? (
+              <table className="admin-table" aria-labelledby="admin-accounts">
+                <thead>
+                  <tr>
+                    <th scope="col">Họ tên</th>
+                    <th scope="col">Email</th>
+                    <th scope="col">Trạng thái</th>
+                    <th scope="col">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {users.data.data.map((user) => (
+                    <tr key={user.id}>
+                      <th scope="row">{user.fullName}</th>
+                      <td className="admin-email">{user.email}</td>
+                      <td>
+                        <div className="admin-badges">
+                          <Badge className={user.isLocked ? "exceeded" : "safe"}>
+                            {user.isLocked ? "Đã khóa" : "Đang hoạt động"}
+                          </Badge>
+                          {user.pendingReset && (
+                            <Badge className="warning">Yêu cầu cấp lại MK</Badge>
+                          )}
+                        </div>
+                      </td>
+                      <td>
+                        {user.role === "admin" ? (
+                          <Badge>Quản trị viên</Badge>
+                        ) : (
+                          <div className="admin-actions">
+                            <Button
+                              disabled={lock.isPending}
+                              onClick={() => {
+                                const action = user.isLocked ? "Mở khóa" : "Khóa";
+                                if (window.confirm(action + " tài khoản " + user.email + "?")) {
+                                  lock.mutate(user);
+                                }
+                              }}
+                            >
+                              {user.isLocked ? "Mở khóa" : "Khóa"}
+                            </Button>
+                            <Button onClick={() => setTarget(user)}>
+                              Cấp lại mật khẩu
+                            </Button>
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             ) : (
-              <Button
-                onClick={() =>
-                  setTarget({ userId: user.id, email: user.email })
-                }
-              >
-                Đặt lại mật khẩu
-              </Button>
+              <Empty>Không tìm thấy tài khoản.</Empty>
             )}
-          </article>
-        ))}
-      </Card>
-      {target && (
-        <ResetPassword target={target} close={() => setTarget(null)} />
-      )}
-    </>
+            {meta && (
+              <nav className="admin-pagination" aria-label="Phân trang tài khoản">
+                <Button disabled={meta.page <= 1} onClick={() => setPage(meta.page - 1)}>
+                  Trước
+                </Button>
+                <span>Trang {meta.page} / {pages} ({meta.total} tài khoản)</span>
+                <Button disabled={meta.page >= pages} onClick={() => setPage(meta.page + 1)}>
+                  Sau
+                </Button>
+              </nav>
+            )}
+          </>
+        )}
+      </main>
+      {target && <ResetPassword target={target} close={() => setTarget(null)} />}
+    </div>
   );
 }
 
@@ -158,22 +180,22 @@ function ResetPassword({
   target,
   close,
 }: {
-  target: ResetTarget;
+  target: AdminUser;
   close: () => void;
 }) {
   const [password, setPassword] = useState("");
   const [copyMessage, setCopyMessage] = useState("");
+  const queryClient = useQueryClient();
   const save = useMutation({
     mutationFn: () =>
       apiClient.post(
-        "/admin/users/" + encodeURIComponent(target.userId) + "/reset-password",
+        "/admin/users/" + encodeURIComponent(target.id) + "/reset-password",
         {
           newPassword: password,
-          requestId: target.requestId,
         },
       ),
     onSuccess: async () => {
-      await refreshResources(["admin"]);
+      await queryClient.invalidateQueries({ queryKey: usersKey });
       notify("Đã cấp mật khẩu mới cho " + target.email + ".");
       close();
     },

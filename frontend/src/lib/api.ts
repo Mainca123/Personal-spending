@@ -42,7 +42,14 @@ async function send<T>(
     throw new ApiError("Không kết nối được máy chủ. Vui lòng thử lại.", 0);
   }
   const json = await response.json().catch(() => null);
-  if (!response.ok || json?.success !== true)
+  const paginatedList =
+    method === "GET" &&
+    json?.success === undefined &&
+    Array.isArray(json?.data) &&
+    Number.isInteger(json.meta?.page) &&
+    Number.isInteger(json.meta?.limit) &&
+    Number.isInteger(json.meta?.total);
+  if (!response.ok || (json?.success !== true && !paginatedList))
     throw new ApiError(
       json?.error?.message || "Máy chủ chưa xử lý được yêu cầu.",
       response.status,

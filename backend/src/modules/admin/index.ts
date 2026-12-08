@@ -1,66 +1,102 @@
-import { and, desc, eq, exists, ilike, or, sql } from "drizzle-orm";
-import type { FastifyInstance, FastifyRequest } from "fastify";
+import { and, count, desc, eq, exists, ilike, isNull, sql } from "drizzle-orm";
+import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { db } from "../../config/db.js";
-import { passwordResetRequests as requests, users } from "../../db/schema.js";
-import { ApiError, idOf, ok, uid } from "../../utils/api.js";
+import {
+  passwordResetRequests as requests,
+  refreshTokens,
+  users,
+} from "../../db/schema.js";
+import { ApiError, idOf, ok, required, uid } from "../../utils/api.js";
 import {
   newPasswordSchema,
   passwordChangeTarget,
   replacePassword,
 } from "../auth/passwords.js";
 
-export async function requireAdmin(req: FastifyRequest) {
-  const forbidden = new ApiError(
-    403,
-    "FORBIDDEN",
-    "Bạn không có quyền thực hiện thao tác này.",
-  );
-  try {
-    await req.jwtVerify();
-  } catch {
-    throw forbidden;
-  }
-  const [user] = await db
-    .select({ role: users.role })
-    .from(users)
-    .where(eq(users.id, uid(req)));
-  if (user?.role !== "admin") throw forbidden;
-}
-
 export async function adminRoutes(app: FastifyInstance) {
   app.addHook("onRoute", (route) => {
     route.config = { ...route.config, admin: true };
   });
   app.get("/users", async (req) => {
-    const { search } = z
-      .strictObject({ search: z.string().trim().max(255).optional() })
+    const { search, page, limit } = z
+      .strictObject({
+        search: z.string().trim().max(255).default(""),
+        page: z.coerce.number().int().min(1).default(1),
+        limit: z.coerce.number().int().min(1).max(50).default(15),
+      })
       .parse(req.query);
-    const pattern = "%" + search + "%";
+    const escapedSearch = search.replace(/[\\%_]/g, "\\$&");
+    const filter = search
+      ? ilike(users.email, "%" + escapedSearch + "%")
+      : undefined;
     const pending = db
       .select({ id: requests.id })
       .from(requests)
       .where(
         and(eq(requests.userId, users.id), eq(requests.status, "pending")),
       );
-    return ok(
-      await db
-        .select({
-          id: users.id,
-          email: users.email,
-          fullName: users.fullName,
-          role: users.role,
-          createdAt: users.createdAt,
-          pendingReset: exists(pending),
-        })
-        .from(users)
-        .where(
-          search
-            ? or(ilike(users.email, pattern), ilike(users.fullName, pattern))
-            : undefined,
-        )
-        .orderBy(desc(users.createdAt), users.id),
+    return db.transaction(
+      async (tx) => {
+        const [{ total }] = await tx
+          .select({ total: count() })
+          .from(users)
+          .where(filter);
+        const rows = await tx
+          .select({
+            id: users.id,
+            email: users.email,
+            fullName: users.fullName,
+            role: users.role,
+            isLocked: users.isLocked,
+            createdAt: users.createdAt,
+            pendingReset: exists(pending).as("pending_reset"),
+          })
+          .from(users)
+          .where(filter)
+          .orderBy(({ pendingReset }) => [
+            desc(pendingReset),
+            desc(users.createdAt),
+            users.id,
+          ])
+          .limit(limit)
+          .offset((page - 1) * limit);
+        return { ...ok(rows), meta: { page, limit, total } };
+      },
+      { isolationLevel: "repeatable read", accessMode: "read only" },
     );
+  });
+  app.patch("/users/:id/lock", async (req) => {
+    const userId = idOf(req);
+    const { isLocked } = z
+      .strictObject({ isLocked: z.boolean() })
+      .parse(req.body);
+    await db.transaction(async (tx) => {
+      const [user] = await tx
+        .select({ role: users.role })
+        .from(users)
+        .where(eq(users.id, userId))
+        .for("no key update");
+      if (required(user).role === "admin")
+        throw new ApiError(
+          403,
+          "FORBIDDEN",
+          "Không thể khóa tài khoản quản trị viên.",
+        );
+      const now = new Date();
+      await tx
+        .update(users)
+        .set({ isLocked, updatedAt: now })
+        .where(eq(users.id, userId));
+      if (isLocked)
+        await tx
+          .update(refreshTokens)
+          .set({ revokedAt: now })
+          .where(
+            and(eq(refreshTokens.userId, userId), isNull(refreshTokens.revokedAt)),
+          );
+    });
+    return ok({ ok: true, userId, isLocked });
   });
   app.get("/reset-requests", async () =>
     ok(

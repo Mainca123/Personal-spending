@@ -28,6 +28,7 @@ export const users = pgTable(
     role: varchar("role", { length: 20, enum: ["user", "admin"] })
       .notNull()
       .default("user"),
+    isLocked: boolean("is_locked").notNull().default(false),
     dashboardRevision: bigint("dashboard_revision", { mode: "bigint" })
       .notNull()
       .default(0n),

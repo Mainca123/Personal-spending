@@ -10,8 +10,8 @@ import { env } from "./config/env.js";
 import { db, pool } from "./config/db.js";
 import { users } from "./db/schema.js";
 import { ApiError, uid, ok, required } from "./utils/api.js";
-import { authRoutes, publicUser } from "./modules/auth/index.js";
-import { adminRoutes, requireAdmin } from "./modules/admin/index.js";
+import { authRoutes, publicUser, requireUnlocked } from "./modules/auth/index.js";
+import { adminRoutes } from "./modules/admin/index.js";
 import { bankRoutes, catalogRoute } from "./modules/banks/index.js";
 import { categoryRoutes } from "./modules/categories/index.js";
 import { budgetRoutes } from "./modules/budgets/index.js";
@@ -72,10 +72,26 @@ export async function buildApp() {
       throw new ApiError(403, "FORBIDDEN", "Nguồn yêu cầu không hợp lệ.");
     }
   });
-  // Authenticate personal endpoints before selecting the rate-limit bucket.
+  // Authenticate protected endpoints before selecting the rate-limit bucket.
   app.addHook("onRequest", async (req) => {
-    if (req.routeOptions.config.admin) await requireAdmin(req);
-    else if (req.routeOptions.config.personal) await req.jwtVerify();
+    const { admin, personal } = req.routeOptions.config;
+    if (!admin && !personal) return;
+    const forbidden = () =>
+      new ApiError(403, "FORBIDDEN", "Bạn không có quyền thực hiện thao tác này.");
+    try {
+      await req.jwtVerify();
+    } catch (error) {
+      if (admin) throw forbidden();
+      throw error;
+    }
+    const [record] = await db
+      .select({ user: publicUser, isLocked: users.isLocked })
+      .from(users)
+      .where(eq(users.id, uid(req)));
+    if (!record && admin) throw forbidden();
+    requireUnlocked(required(record).isLocked);
+    if (admin && record.user.role !== "admin") throw forbidden();
+    req.user = record.user;
   });
   app.addHook(
     "onRequest",
@@ -177,18 +193,7 @@ export async function buildApp() {
         personal.addHook("onRoute", (route) => {
           route.config = { ...route.config, personal: true };
         });
-        personal.get("/auth/me", async (req) =>
-          ok(
-            required(
-              (
-                await db
-                  .select(publicUser)
-                  .from(users)
-                  .where(eq(users.id, uid(req)))
-              )[0],
-            ),
-          ),
-        );
+        personal.get("/auth/me", async (req) => ok(req.user));
         bankRoutes(personal);
         categoryRoutes(personal);
         budgetRoutes(personal);

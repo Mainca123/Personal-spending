@@ -49,6 +49,14 @@ const cookie = {
 };
 const invalid = () =>
   new ApiError(401, "UNAUTHORIZED", "Thông tin đăng nhập không hợp lệ.");
+export function requireUnlocked(isLocked: boolean) {
+  if (isLocked)
+    throw new ApiError(
+      403,
+      "ACCOUNT_LOCKED",
+      "Tài khoản của bạn đã bị khóa. Vui lòng liên hệ quản trị viên.",
+    );
+}
 async function issue(
   tx: Tx,
   user: Pick<typeof users.$inferSelect, keyof typeof publicUser>,
@@ -113,14 +121,18 @@ export function authRoutes(app: FastifyInstance) {
       reply,
       await db.transaction(async (tx) => {
         const [record] = await tx
-          .select({ ...publicUser, passwordHash: users.passwordHash })
+          .select({
+            user: publicUser,
+            passwordHash: users.passwordHash,
+            isLocked: users.isLocked,
+          })
           .from(users)
           .where(eq(users.email, email))
           .for("share");
         if (!record || !(await argon2.verify(record.passwordHash, password)))
           throw invalid();
-        const { passwordHash, ...user } = record;
-        return issue(tx, user);
+        requireUnlocked(record.isLocked);
+        return issue(tx, record.user);
       }),
     );
   });
@@ -185,13 +197,14 @@ export function authRoutes(app: FastifyInstance) {
         // Lock the user before the token, as password changes do. This keeps a
         // concurrent rotation from issuing a new session after revocation.
         const tokenHash = hash(token);
-        const [user] = await tx
-          .select(publicUser)
+        const [record] = await tx
+          .select({ user: publicUser, isLocked: users.isLocked })
           .from(users)
           .innerJoin(refreshTokens, eq(refreshTokens.userId, users.id))
           .where(eq(refreshTokens.tokenHash, tokenHash))
           .for("share", { of: users });
-        if (!user) throw invalid();
+        if (!record) throw invalid();
+        requireUnlocked(record.isLocked);
         const [old] = await tx
           .update(refreshTokens)
           .set({ revokedAt: new Date() })
@@ -204,7 +217,7 @@ export function authRoutes(app: FastifyInstance) {
           )
           .returning({ userId: refreshTokens.userId });
         if (!old) throw invalid();
-        return issue(tx, user);
+        return issue(tx, record.user);
       }),
     );
   });
