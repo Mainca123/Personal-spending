@@ -28,6 +28,7 @@ export interface Account {
   nickname?: string;
   isDefault: boolean;
   sepayEnabled: boolean;
+  sepayPrefix?: string | null;
 }
 export interface Budget {
   id: string;
