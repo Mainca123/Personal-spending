@@ -20,13 +20,10 @@ export function ExpenseForm({
   const cats = useData<Category[]>("/categories"),
     banks = useData<Account[]>("/banks/accounts");
   const [amount, setAmount] = useState(item ? String(item.amount) : "");
-  const [direction, setDirection] = useState<"out" | "in">(
-    item?.direction || "out",
-  );
   const save = useWrite((f: FormData) => {
     const body = {
       amount: Number(amount),
-      direction,
+      direction: "out" as const,
       categoryId: f.get("categoryId"),
       bankAccountId: f.get("bankAccountId") || (item ? null : undefined),
       description: f.get("description"),
@@ -43,13 +40,7 @@ export function ExpenseForm({
   const busy = save.isPending || remove.isPending;
   return (
     <AdaptiveDialog
-      title={
-        item
-          ? "Sửa giao dịch"
-          : direction === "in"
-            ? "Ghi tiền vào"
-            : "Ghi chi tiêu"
-      }
+      title={item ? "Sửa khoản chi" : "Ghi chi tiêu"}
       onClose={() => {
         if (!busy) close();
       }}
@@ -60,22 +51,6 @@ export function ExpenseForm({
           save.mutate(new FormData(e.currentTarget));
         }}
       >
-        <div className="chips" style={{ marginBottom: 4 }}>
-          <Button
-            type="button"
-            className={direction === "out" ? "primary" : ""}
-            onClick={() => setDirection("out")}
-          >
-            Tiền ra (Chi tiêu)
-          </Button>
-          <Button
-            type="button"
-            className={direction === "in" ? "primary" : ""}
-            onClick={() => setDirection("in")}
-          >
-            Tiền vào (Thu nhập)
-          </Button>
-        </div>
         <CurrencyInput value={amount} onChange={setAmount} quick />
         <label>
           Danh mục
@@ -126,7 +101,7 @@ export function ExpenseForm({
           error={save.error || remove.error || cats.error || banks.error}
         />
         <Button className="primary" type="submit" disabled={busy}>
-          {direction === "in" ? "Lưu tiền vào" : "Lưu khoản chi"}
+          Lưu khoản chi
         </Button>
         {item && (
           <Button

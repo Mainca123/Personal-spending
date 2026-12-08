@@ -39,6 +39,7 @@ export function webhookRoutes(app: FastifyInstance) {
     },
     async (req) => {
       const p = payload.parse(req.body);
+      if (p.transferType === "in") return { success: true };
       const owner = await db.transaction(async (tx) => {
         await tx.execute(sql`SELECT pg_advisory_xact_lock(${p.id}::bigint)`);
         if (
@@ -106,20 +107,6 @@ export function webhookRoutes(app: FastifyInstance) {
           [v.code, v.shortName].some((s) => s.toLowerCase() === gateway),
         );
         const candidates = matching.length ? matching : accounts;
-        if (!candidates.length) return;
-        if (p.transferType === "in") {
-          if (candidates.length !== 1) return;
-          const [bank] = candidates;
-          await tx.insert(t).values({
-            ...data,
-            userId: bank.userId,
-            bankAccountId: bank.id,
-            direction: "in",
-            description: (p.content || p.description || "").slice(0, 500),
-            source: "sepay_webhook",
-          });
-          return bank.userId;
-        }
         if (candidates.length !== 1) return;
         const [bank] = candidates;
         await tx

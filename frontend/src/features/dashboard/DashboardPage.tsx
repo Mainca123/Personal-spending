@@ -28,7 +28,7 @@ export default function DashboardPage() {
   const goals = useGoalSummary(month),
     reflection = useTodayReflection();
   const recent = useData<Transaction[]>(
-    "/transactions?month=" + month + "&limit=5",
+    "/transactions?month=" + month + "&direction=out&limit=5",
   );
   const s = stats.data,
     budgets = s
@@ -41,12 +41,12 @@ export default function DashboardPage() {
       icon: Wallet,
       title: "Tổng chi tháng",
       value: s ? money(s.totalSpent) : "—",
-      detail: s
-        ? `Tổng thu: +${money(s.totalIncome)}` +
-          (s.spentChangePercent != null
-            ? ` · ${(s.spentChangePercent > 0 ? "+" : "") + s.spentChangePercent}% tháng trước`
-            : "")
-        : "Tổng thu: —",
+      detail:
+        s?.spentChangePercent != null
+          ? (s.spentChangePercent > 0 ? "+" : "") +
+            s.spentChangePercent +
+            "% so với tháng trước"
+          : "So với tháng trước: —",
     },
     {
       icon: ChartPie,

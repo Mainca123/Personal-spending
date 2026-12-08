@@ -15,7 +15,7 @@ import {
   type Transaction,
 } from "../../lib/types";
 import { monthKey } from "../../lib/format";
-import { bankDeeplink, sepayReceiveQrUrl } from "../../lib/deeplink";
+import { bankDeeplink } from "../../lib/deeplink";
 import type { VietQR } from "../../lib/vietqr";
 import {
   checkPending,
@@ -34,43 +34,21 @@ async function copy(text: string) {
 }
 
 export default function QrScannerPage() {
-  const [mode, setMode] = useState<"scan" | "receive">("scan");
   const [qr, setQr] = useState<VietQR | null>(null);
 
   return (
     <>
-      <div className="heading">
-        <h1>VietQR</h1>
-        <div className="chips">
-          <Button
-            className={mode === "scan" ? "primary" : ""}
-            onClick={() => setMode("scan")}
-          >
-            Quét QR chi tiêu
-          </Button>
-          <Button
-            className={mode === "receive" ? "primary" : ""}
-            onClick={() => setMode("receive")}
-          >
-            Tạo QR nhận tiền
-          </Button>
-        </div>
-      </div>
-
-      {mode === "scan" ? (
-        <Card className="qr-card">
-          {qr ? (
-            <Payment qr={qr} reset={() => setQr(null)} />
-          ) : (
-            <>
-              <h2>Quét mã chuyển khoản</h2>
-              <Reader onRead={setQr} />
-            </>
-          )}
-        </Card>
-      ) : (
-        <ReceiveQrCard />
-      )}
+      <h1>Quét VietQR</h1>
+      <Card className="qr-card">
+        {qr ? (
+          <Payment qr={qr} reset={() => setQr(null)} />
+        ) : (
+          <>
+            <h2>Quét mã chuyển khoản</h2>
+            <Reader onRead={setQr} />
+          </>
+        )}
+      </Card>
     </>
   );
 }
@@ -265,110 +243,5 @@ function Payment({ qr, reset }: { qr: VietQR; reset: () => void }) {
         <Button onClick={checkPending}>Kiểm tra trạng thái giao dịch</Button>
       )}
     </>
-  );
-}
-
-function ReceiveQrCard() {
-  const accounts = useData<Account[]>("/banks/accounts");
-  const validAccounts = (accounts.data ?? []).filter(
-    (a) => a.accountNumber && a.accountNumber.trim().length > 0,
-  );
-  const [selectedId, setSelectedId] = useState("");
-  const [amount, setAmount] = useState("");
-  const [note, setNote] = useState("");
-
-  const account =
-    validAccounts.find((a) => a.id === selectedId) ||
-    validAccounts.find((a) => a.sepayEnabled) ||
-    validAccounts[0];
-
-  const prefix = account?.sepayEnabled
-    ? (account.sepayPrefix || "SEVQR").trim()
-    : "";
-  const finalDes = [prefix, note.trim()].filter(Boolean).join(" ");
-  const qrUrl = account
-    ? sepayReceiveQrUrl(
-        account.bankCode,
-        account.accountNumber,
-        amount ? Number(amount) : null,
-        finalDes,
-      )
-    : "";
-
-  return (
-    <Card className="qr-card">
-      <h2>Tạo mã QR nhận tiền (SePay)</h2>
-      {validAccounts.length === 0 ? (
-        <div className="stack">
-          <p className="muted">
-            Để tạo mã QR nhận tiền tự động qua SePay, hãy vào mục Ngân hàng đã
-            nối và nhập <b>Số tài khoản</b> cho ngân hàng bạn đã liên kết trên{" "}
-            <code>my.sepay.vn</code>.
-          </p>
-          <Link to="/banks">Đi tới Ngân hàng đã nối →</Link>
-        </div>
-      ) : (
-        <div className="stack">
-          {validAccounts.length > 1 && (
-            <div className="chips">
-              {validAccounts.map((a) => (
-                <Button
-                  key={a.id}
-                  type="button"
-                  className={account?.id === a.id ? "primary" : ""}
-                  onClick={() => setSelectedId(a.id)}
-                >
-                  {a.nickname || a.bank.shortName}
-                </Button>
-              ))}
-            </div>
-          )}
-          <CurrencyInput
-            label="Số tiền muốn nhận (tùy chọn)"
-            value={amount}
-            onChange={setAmount}
-            required={false}
-          />
-          <label>
-            Nội dung nhận tiền (tùy chọn)
-            <input
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="Ví dụ: Tien an trua"
-              maxLength={80}
-            />
-          </label>
-          {account && (
-            <div
-              style={{
-                display: "grid",
-                justifyItems: "center",
-                gap: 10,
-                padding: 16,
-                background: "#fff",
-                borderRadius: 14,
-                border: "1px solid var(--edge)",
-              }}
-            >
-              <img
-                src={qrUrl}
-                alt="Mã VietQR nhận tiền"
-                style={{ width: 240, maxWidth: "100%", borderRadius: 10 }}
-              />
-              <p className="muted" style={{ textAlign: "center", margin: 0 }}>
-                <b>{account.bank.shortName}</b> · {account.accountNumber}
-                {finalDes ? ` · Nội dung: ${finalDes}` : ""}
-              </p>
-              {account.sepayEnabled && (
-                <p className="notice safe" style={{ margin: 0 }}>
-                  Đã tự động gắn tiền tố <b>{prefix}</b> — khi có người chuyển
-                  vào, SePay sẽ tự ghi nhận khoản thu trên web.
-                </p>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-    </Card>
   );
 }
