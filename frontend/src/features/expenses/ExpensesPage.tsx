@@ -57,6 +57,15 @@ function ExpenseList({ month }: { month: string }) {
   const mobile = useDeviceType().mobile;
   const amount = (t: Transaction) =>
     (t.direction === "in" ? "+" : "−") + money(t.amount);
+  const txTone = (t: Transaction) => {
+    if (t.status === "cancelled")
+      return { badge: "warning", cls: "tx-cancelled" };
+    if (t.direction === "in") return { badge: "safe", cls: "tx-in" };
+    return {
+      badge: t.status === "pending" ? "warning" : "exceeded",
+      cls: "tx-out",
+    };
+  };
   const action = (t: Transaction) =>
     t.status === "pending" ? (
       <Button
@@ -149,14 +158,17 @@ function ExpenseList({ month }: { month: string }) {
                       .join("/")}
                   </h3>
                 )}
-                <article className="tx">
+                <article className={"tx " + txTone(t).cls}>
                   <div>
                     <strong>{t.description || cat(t)}</strong>
-                    <small>
-                      {cat(t)} · {statuses[t.status]}
+                    <small className="tx-meta">
+                      {cat(t)} ·{" "}
+                      <Badge className={txTone(t).badge}>
+                        {statuses[t.status]}
+                      </Badge>
                     </small>
                   </div>
-                  <b>{amount(t)}</b>
+                  <b className={"tx-amount " + txTone(t).cls}>{amount(t)}</b>
                   {action(t)}
                 </article>
               </div>
@@ -180,19 +192,26 @@ function ExpenseList({ month }: { month: string }) {
                     </tr>
                   </thead>
                   <tbody>
-                    {rows.map((t) => (
-                      <tr key={t.id}>
-                        <td>{dateTime(t.transactionDate)}</td>
-                        <td>{cat(t)}</td>
-                        <td>{t.description}</td>
-                        <td>{bank(t)}</td>
-                        <td>
-                          <Badge>{statuses[t.status]}</Badge>
-                        </td>
-                        <td>{amount(t)}</td>
-                        <td>{action(t)}</td>
-                      </tr>
-                    ))}
+                    {rows.map((t) => {
+                      const tone = txTone(t);
+                      return (
+                        <tr key={t.id} className={tone.cls}>
+                          <td>{dateTime(t.transactionDate)}</td>
+                          <td>{cat(t)}</td>
+                          <td>{t.description}</td>
+                          <td>{bank(t)}</td>
+                          <td>
+                            <Badge className={tone.badge}>
+                              {statuses[t.status]}
+                            </Badge>
+                          </td>
+                          <td className={"tx-amount " + tone.cls}>
+                            {amount(t)}
+                          </td>
+                          <td>{action(t)}</td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
