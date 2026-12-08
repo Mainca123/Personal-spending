@@ -46,6 +46,49 @@ export function webhookRoutes(app: FastifyInstance) {
             .length
         )
           return;
+        const data = {
+          amount: p.transferAmount,
+          sepayTxId: p.id,
+          sepayReference: p.referenceCode,
+          transactionDate: sql`${p.transactionDate}::timestamp AT TIME ZONE ${env.APP_TIMEZONE}`,
+          updatedAt: new Date(),
+        };
+        const codes = [
+          ...new Set(
+            ((p.content ?? "") + " " + (p.description ?? ""))
+              .toUpperCase()
+              .match(/\bCT[A-Z0-9]{4,8}\b/g) ?? [],
+          ),
+        ];
+        // Ưu tiên khớp trực tiếp theo mã trackingCode (duy nhất toàn hệ thống) kể cả khi user không nhập STK cá nhân
+        if (p.transferType === "out" && codes.length) {
+          const matches = await tx
+            .select({
+              id: t.id,
+              userId: t.userId,
+              status: t.status,
+              sepayTxId: t.sepayTxId,
+            })
+            .from(t)
+            .where(
+              inArray(
+                sql<string>`split_part(${t.trackingCode},' ',-1)`,
+                codes,
+              ),
+            )
+            .limit(2)
+            .for("update");
+          if (matches.length === 1) {
+            const match = matches[0];
+            if (match.status !== "cancelled" && match.sepayTxId === null) {
+              await tx
+                .update(t)
+                .set({ ...data, status: "confirmed" })
+                .where(and(eq(t.userId, match.userId), eq(t.id, match.id)));
+              return match.userId;
+            }
+          }
+        }
         const accounts = await tx
           .select({
             id: a.id,
@@ -64,13 +107,6 @@ export function webhookRoutes(app: FastifyInstance) {
         );
         const candidates = matching.length ? matching : accounts;
         if (!candidates.length) return;
-        const data = {
-          amount: p.transferAmount,
-          sepayTxId: p.id,
-          sepayReference: p.referenceCode,
-          transactionDate: sql`${p.transactionDate}::timestamp AT TIME ZONE ${env.APP_TIMEZONE}`,
-          updatedAt: new Date(),
-        };
         if (p.transferType === "in") {
           if (candidates.length !== 1) return;
           const [bank] = candidates;
@@ -83,50 +119,6 @@ export function webhookRoutes(app: FastifyInstance) {
             source: "sepay_webhook",
           });
           return bank.userId;
-        }
-        const codes = [
-          ...new Set(
-            ((p.content ?? "") + " " + (p.description ?? ""))
-              .toUpperCase()
-              .match(/\bCT[A-Z0-9]{4,8}\b/g) ?? [],
-          ),
-        ];
-        if (codes.length) {
-          const matches = await tx
-            .select({
-              id: t.id,
-              userId: t.userId,
-              status: t.status,
-              sepayTxId: t.sepayTxId,
-            })
-            .from(t)
-            .where(
-              and(
-                inArray(
-                  t.bankAccountId,
-                  candidates.map((v) => v.id),
-                ),
-                inArray(
-                  sql<string>`split_part(${t.trackingCode},' ',-1)`,
-                  codes,
-                ),
-              ),
-            )
-            .limit(2)
-            .for("update");
-          if (matches.length > 1) return;
-          const match = matches[0];
-          if (
-            match &&
-            match.status !== "cancelled" &&
-            match.sepayTxId === null
-          ) {
-            await tx
-              .update(t)
-              .set({ ...data, status: "confirmed" })
-              .where(and(eq(t.userId, match.userId), eq(t.id, match.id)));
-            return match.userId;
-          }
         }
         if (candidates.length !== 1) return;
         const [bank] = candidates;

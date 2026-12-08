@@ -649,7 +649,10 @@ it("links a bank by code alone and prevents duplicate empty accounts per user an
       recipientBankBin: "970436",
       recipientAccount: "99999",
     }),
-  ).toMatchObject({ trackingCode: null, willAutoConfirmBySePay: false });
+  ).toMatchObject({
+    trackingCode: expect.stringMatching(/^SEVQR CT[A-Z0-9]{6}$/),
+    willAutoConfirmBySePay: true,
+  });
   expect(await data("POST", "/banks/accounts", bank, other)).toMatchObject({
     ...bank,
     accountNumber: "",

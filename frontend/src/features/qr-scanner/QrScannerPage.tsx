@@ -153,7 +153,15 @@ function Payment({ qr, reset }: { qr: VietQR; reset: () => void }) {
           qr.bankBin}{" "}
         · <b>{qr.accountNumber}</b>
       </p>
-      <p>Nội dung chuyển khoản · {desc || "Trống"}</p>
+      <p>
+        Nội dung chuyển khoản ·{" "}
+        <b>
+          {desc ||
+            (willUseSePay
+              ? `${bank?.sepayPrefix || "SEVQR"} CT•••••• (tự sinh khi mở app)`
+              : "Trống")}
+        </b>
+      </p>
       <div className="chips">
         <Button onClick={() => copy(qr.accountNumber)}>Sao chép STK</Button>
         {desc && <Button onClick={() => copy(desc)}>Sao chép nội dung</Button>}
