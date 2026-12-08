@@ -88,11 +88,11 @@ export default function DashboardPage() {
     <>
       <h1>Tổng quan</h1>
       <div className="quick-links">
-        <Link to="/budgets" className="quick-link">
+        <Link to="/budgets?tab=budgets" className="quick-link">
           <PiggyBank size={20} />
           <span>Ngân sách</span>
         </Link>
-        <Link to="/budgets" className="quick-link">
+        <Link to="/budgets?tab=categories" className="quick-link">
           <Tags size={20} />
           <span>Danh mục</span>
         </Link>

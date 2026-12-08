@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   Tag,
   Utensils,
@@ -21,6 +22,7 @@ import { useData, usePeriod, useWrite } from "../../lib/data";
 import type { Budget, Budgets, Category } from "../../lib/types";
 import { BudgetMeter } from "./BudgetMeter";
 import { CurrencyInput } from "../../components/ui/CurrencyInput";
+import { useDeviceType } from "../../hooks/useDeviceType";
 const icons = {
   tag: Tag,
   utensils: Utensils,
@@ -51,6 +53,9 @@ export default function BudgetsPage() {
   const month = usePeriod((s) => s.month),
     cats = useData<Category[]>("/categories"),
     budgets = useData<Budgets>("/budgets?month=" + month);
+  const { mobile } = useDeviceType();
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("tab") === "categories" ? "categories" : "budgets";
   const [edit, setEdit] = useState<Editor | null>(null);
   const list = budgets.data
     ? [
@@ -58,48 +63,76 @@ export default function BudgetsPage() {
         ...budgets.data.byCategory,
       ]
     : [];
+  const showBudgets = !mobile || tab === "budgets";
+  const showCategories = !mobile || tab === "categories";
   return (
     <>
-      <h1>Ngân sách & danh mục</h1>
+      <h1>
+        {mobile
+          ? tab === "categories"
+            ? "Danh mục chi tiêu"
+            : "Ngân sách tháng"
+          : "Ngân sách & danh mục"}
+      </h1>
+      {mobile && (
+        <div className="chips">
+          <Button
+            className={tab === "budgets" ? "primary" : ""}
+            onClick={() => setParams({ tab: "budgets" }, { replace: true })}
+          >
+            Ngân sách
+          </Button>
+          <Button
+            className={tab === "categories" ? "primary" : ""}
+            onClick={() => setParams({ tab: "categories" }, { replace: true })}
+          >
+            Danh mục
+          </Button>
+        </div>
+      )}
       <div className="columns">
-        <Card>
-          <div className="heading">
-            <h2>Ngân sách tháng</h2>
-            <Button onClick={() => setEdit({ kind: "budget" })}>
-              + Ngân sách
-            </Button>
-          </div>
-          <ErrorText error={budgets.error} />
-          {budgets.isLoading
-            ? "Đang tải…"
-            : !list.length && <Empty>Chưa đặt ngân sách tháng này.</Empty>}
-          {list.map((b) => (
-            <div className="row" key={b.id}>
-              <BudgetMeter budget={b} />
-              <Button onClick={() => setEdit({ kind: "budget", item: b })}>
-                Sửa
+        {showBudgets && (
+          <Card>
+            <div className="heading">
+              <h2>Ngân sách tháng</h2>
+              <Button onClick={() => setEdit({ kind: "budget" })}>
+                + Ngân sách
               </Button>
             </div>
-          ))}
-        </Card>
-        <Card>
-          <div className="heading">
-            <h2>Danh mục chi tiêu</h2>
-            <Button onClick={() => setEdit({ kind: "category" })}>
-              + Danh mục
-            </Button>
-          </div>
-          <ErrorText error={cats.error} />
-          {cats.data?.map((c) => (
-            <div className="row" key={c.id}>
-              <CategoryIcon category={c} />
-              <strong>{c.name}</strong>
-              <Button onClick={() => setEdit({ kind: "category", item: c })}>
-                Sửa
+            <ErrorText error={budgets.error} />
+            {budgets.isLoading
+              ? "Đang tải…"
+              : !list.length && <Empty>Chưa đặt ngân sách tháng này.</Empty>}
+            {list.map((b) => (
+              <div className="row" key={b.id}>
+                <BudgetMeter budget={b} />
+                <Button onClick={() => setEdit({ kind: "budget", item: b })}>
+                  Sửa
+                </Button>
+              </div>
+            ))}
+          </Card>
+        )}
+        {showCategories && (
+          <Card>
+            <div className="heading">
+              <h2>Danh mục chi tiêu</h2>
+              <Button onClick={() => setEdit({ kind: "category" })}>
+                + Danh mục
               </Button>
             </div>
-          ))}
-        </Card>
+            <ErrorText error={cats.error} />
+            {cats.data?.map((c) => (
+              <div className="row" key={c.id}>
+                <CategoryIcon category={c} />
+                <strong>{c.name}</strong>
+                <Button onClick={() => setEdit({ kind: "category", item: c })}>
+                  Sửa
+                </Button>
+              </div>
+            ))}
+          </Card>
+        )}
       </div>
       {edit && (
         <EditorForm
