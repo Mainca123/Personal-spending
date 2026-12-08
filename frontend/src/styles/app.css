@@ -1064,6 +1064,9 @@ article.tx.tx-cancelled {
   font-size: 16px;
 }
 .quick-links {
+  display: none;
+}
+.mobile .quick-links {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
