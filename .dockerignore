@@ -8,6 +8,5 @@ frontend/.env.*
 **/node_modules
 **/dist
 docs
-tasks
 tests
 *.log

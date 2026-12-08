@@ -57,8 +57,8 @@ COPY --from=be-builder /app/backend/dist /app/backend/dist
 COPY --from=be-builder /app/backend/src/db/migrations /app/backend/src/db/migrations
 COPY --from=fe-builder /app/frontend/dist /usr/share/nginx/html
 
-COPY nginx.render.conf.template /etc/nginx/templates/default.conf.template
-COPY render-entrypoint.sh /app/render-entrypoint.sh
+COPY deploy/render/nginx.conf.template /etc/nginx/templates/default.conf.template
+COPY deploy/render/entrypoint.sh /app/render-entrypoint.sh
 
 RUN sed -i 's/\r$//' /app/render-entrypoint.sh && chmod +x /app/render-entrypoint.sh
 

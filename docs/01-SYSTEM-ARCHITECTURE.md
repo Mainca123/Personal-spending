@@ -59,59 +59,46 @@ flowchart TB
 
 ---
 
-## 4. Cấu trúc thư mục chuẩn (Phân chia ranh giới 3 AI)
+## 4. Cấu trúc thư mục chuẩn
 
 ```text
 QuanLyChiTieu/
-├── docs/                                   # Tài liệu thiết kế (Contract đóng băng)
+├── docs/                                   # Tài liệu kiến trúc, CSDL & API
 │   ├── 01-SYSTEM-ARCHITECTURE.md
 │   ├── 02-DATABASE-SCHEMA.md
 │   └── 03-API-CONTRACTS.md
-├── tasks/                                  # File giao việc cho 3 AI
-│   ├── AI-1-BACKEND.md
-│   ├── AI-2-FRONTEND-CORE-EXPENSE-QR.md
-│   └── AI-3-FRONTEND-GOALS-REFLECTIONS-QA.md
-├── backend/                                # [ĐỘC QUYỀN AI 1]
+├── deploy/                                 # Cấu hình Nginx & Entrypoint cho Render
+│   └── render/
+├── backend/                                # Fastify 5 + Drizzle ORM + PostgreSQL
 │   ├── src/
-│   │   ├── config/                         # env, db pool, cache
+│   │   ├── config/                         # env, db pool, LRU cache
 │   │   ├── db/                             # schema.ts, migrations/, seed.ts
-│   │   ├── plugins/                        # auth, security, rateLimit, errorHandler
-│   │   ├── modules/
-│   │   │   ├── auth/
-│   │   │   ├── banks/
-│   │   │   ├── categories/
-│   │   │   ├── budgets/
-│   │   │   ├── transactions/
-│   │   │   ├── webhooks/                   # SePay webhook receiver
-│   │   │   ├── stats/
-│   │   │   ├── goals/
-│   │   │   └── reflections/
-│   │   ├── utils/                          # streak, budget-alert, crypto
+│   │   ├── modules/                        # auth, banks, categories, budgets, transactions, webhooks, stats, goals, reflections
+│   │   ├── utils/                          # api, budget-alert, reflection-engine
+│   │   ├── app.ts
 │   │   └── server.ts
 │   ├── tests/
+│   ├── Dockerfile
 │   └── package.json
-├── frontend/                               # [AI 2 sở hữu khung + Finance/QR; AI 3 sở hữu Goals/Reflections]
+├── frontend/                               # React 19 + Vite + Tailwind CSS v4 (PWA)
 │   ├── public/                             # manifest.webmanifest, icons PWA
 │   ├── src/
 │   │   ├── components/
-│   │   │   ├── layout/                     # [AI 2] AppShell, MobileBottomNav, DesktopSidebar
-│   │   │   └── ui/                         # [AI 2] Button, Card, Modal, BottomSheet, ProgressBar, Badge, Toast
-│   │   ├── lib/                            # [AI 2] api.ts, vietqr.ts, deeplink.ts, format.ts
-│   │   ├── hooks/                          # [AI 2] useDeviceType.ts, useReturnFromBank.ts
-│   │   ├── features/
-│   │   │   ├── auth/                       # [AI 2]
-│   │   │   ├── dashboard/                  # [AI 2] DashboardPage.tsx
-│   │   │   │   └── widgets/                # [ĐỘC QUYỀN AI 3] TodayGoalsWidget.tsx, TodayReflectionWidget.tsx
-│   │   │   ├── expenses/                   # [AI 2]
-│   │   │   ├── budgets/                    # [AI 2]
-│   │   │   ├── banks/                      # [AI 2]
-│   │   │   ├── qr-scanner/                 # [AI 2]
-│   │   │   ├── goals/                      # [ĐỘC QUYỀN AI 3] GoalsPage.tsx + components
-│   │   │   └── reflections/                # [ĐỘC QUYỀN AI 3] ReflectionsPage.tsx + components
-│   │   ├── App.tsx                         # [AI 2]
-│   │   └── main.tsx                        # [AI 2]
-│   └── package.json                        # [AI 2]
-└── tests/                                  # [ĐỘC QUYỀN AI 3] E2E / Integration test scripts & QA checklist
+│   │   │   ├── layout/                     # AppShell (Mobile BottomNav + Desktop Sidebar)
+│   │   │   └── ui/                         # Button, Card, Modal, BottomSheet, ProgressBar, Badge, Toast
+│   │   ├── lib/                            # api.ts, vietqr.ts, deeplink.ts, format.ts
+│   │   ├── hooks/                          # useDeviceType.ts, useReturnFromBank.ts
+│   │   ├── features/                       # auth, dashboard, expenses, budgets, banks, qr-scanner, goals, reflections
+│   │   ├── App.tsx
+│   │   └── main.tsx
+│   ├── Dockerfile
+│   ├── nginx.conf
+│   └── package.json
+├── tests/                                  # Smoke test E2E & QA Checklist
+├── Dockerfile.render                       # All-in-one image (Nginx + Fastify) cho Render
+├── render.yaml                             # 1-Click Render Blueprint
+├── docker-compose.yml                      # Stack chạy local
+└── docker-compose.vps.yml                  # Stack production cho VPS (Portainer + NPM)
 ```
 
 ---
