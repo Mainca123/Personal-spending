@@ -25,6 +25,7 @@ export default function ExpensesPage() {
 }
 function ExpenseList({ month }: { month: string }) {
   const [category, setCategory] = useState(""),
+    [direction, setDirection] = useState(""),
     [status, setStatus] = useState(""),
     [search, setSearch] = useState(""),
     [term, setTerm] = useState(""),
@@ -36,6 +37,7 @@ function ExpenseList({ month }: { month: string }) {
     limit: "20",
   });
   if (category) params.set("categoryId", category);
+  if (direction) params.set("direction", direction);
   if (status) params.set("status", status);
   if (term) params.set("search", term);
   const path = "/transactions?" + params,
@@ -84,7 +86,7 @@ function ExpenseList({ month }: { month: string }) {
       <div className="heading">
         <h1>Chi tiêu & giao dịch</h1>
         <Button className="primary" onClick={() => setEditing("new")}>
-          + Khoản chi
+          + Ghi thu / chi
         </Button>
       </div>
       <div className="chips">
@@ -122,6 +124,18 @@ function ExpenseList({ month }: { month: string }) {
                 {c.name}
               </option>
             ))}
+          </select>
+          <select
+            aria-label="Lọc loại giao dịch"
+            value={direction}
+            onChange={(e) => {
+              setDirection(e.target.value);
+              setPage(1);
+            }}
+          >
+            <option value="">Tất cả thu & chi</option>
+            <option value="out">Tiền ra (Chi tiêu)</option>
+            <option value="in">Tiền vào (Thu nhập)</option>
           </select>
           <select
             aria-label="Lọc trạng thái"

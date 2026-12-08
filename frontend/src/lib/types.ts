@@ -61,6 +61,7 @@ export interface Transaction {
 }
 export interface Overview {
   totalSpent: number;
+  totalIncome: number;
   previousMonthSpent: number;
   spentChangePercent: number | null;
   overallBudget: Budget | null;

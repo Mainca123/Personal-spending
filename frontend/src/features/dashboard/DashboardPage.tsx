@@ -41,12 +41,12 @@ export default function DashboardPage() {
       icon: Wallet,
       title: "Tổng chi tháng",
       value: s ? money(s.totalSpent) : "—",
-      detail:
-        s?.spentChangePercent != null
-          ? (s.spentChangePercent > 0 ? "+" : "") +
-            s.spentChangePercent +
-            "% so với tháng trước"
-          : "So với tháng trước: —",
+      detail: s
+        ? `Tổng thu: +${money(s.totalIncome)}` +
+          (s.spentChangePercent != null
+            ? ` · ${(s.spentChangePercent > 0 ? "+" : "") + s.spentChangePercent}% tháng trước`
+            : "")
+        : "Tổng thu: —",
     },
     {
       icon: ChartPie,
@@ -139,18 +139,26 @@ export default function DashboardPage() {
           <Link to="/expenses">Xem tất cả</Link>
         </div>
         <ErrorText error={recent.error} />
-        {recent.data?.map((t) => (
-          <article className="tx" key={t.id}>
-            <div>
-              <strong>{t.description || "Giao dịch"}</strong>
-              <small>{dateTime(t.transactionDate)}</small>
-            </div>
-            <b>
-              {t.direction === "in" ? "+" : "−"}
-              {money(t.amount)}
-            </b>
-          </article>
-        ))}
+        {recent.data?.map((t) => {
+          const cls =
+            t.status === "cancelled"
+              ? "tx-cancelled"
+              : t.direction === "in"
+                ? "tx-in"
+                : "tx-out";
+          return (
+            <article className={"tx " + cls} key={t.id}>
+              <div>
+                <strong>{t.description || "Giao dịch"}</strong>
+                <small>{dateTime(t.transactionDate)}</small>
+              </div>
+              <b className={"tx-amount " + cls}>
+                {t.direction === "in" ? "+" : "−"}
+                {money(t.amount)}
+              </b>
+            </article>
+          );
+        })}
         {recent.data?.length === 0 && <Empty>Chưa có giao dịch.</Empty>}
       </Card>
     </>

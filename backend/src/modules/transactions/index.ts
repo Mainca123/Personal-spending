@@ -149,7 +149,7 @@ export function transactionRoutes(app: FastifyInstance) {
     });
   });
   app.patch(path + "/:id", async (req) => {
-    const values = patch(fields).parse(req.body);
+    const values = patch({ ...fields, direction }).parse(req.body);
     const row = await db.transaction(async (tx) => {
       await checkLinks(tx, uid(req), values);
       return required(
