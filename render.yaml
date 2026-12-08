@@ -13,7 +13,7 @@ services:
   - type: web
     name: personal-spending
     runtime: docker
-    dockerfilePath: ./Dockerfile.render
+    dockerfilePath: ./Dockerfile
     dockerContext: .
     plan: free
     region: singapore

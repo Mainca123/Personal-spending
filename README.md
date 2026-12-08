@@ -67,7 +67,7 @@ Personal-spending/
 ├── deploy/render/            # Nginx template & entrypoint cho Render all-in-one
 ├── docs/                     # Tài liệu kiến trúc, ERD & API contract
 ├── tests/                    # End-to-end API smoke test & QA checklist
-├── Dockerfile.render         # Image gộp Frontend + Backend (1 Web Service trên Render)
+├── Dockerfile                # Image gộp Frontend + Backend (1 Web Service trên Render)
 ├── render.yaml               # 1-Click Render Blueprint (Web + PostgreSQL Free)
 ├── docker-compose.yml        # Chạy full-stack local trên cổng 8080
 └── docker-compose.vps.yml    # Deploy production lên VPS (Portainer + Nginx Proxy Manager)
