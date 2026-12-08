@@ -131,6 +131,11 @@ export function Reader({ onRead }: { onRead: (q: VietQR) => void }) {
           <ImagePlus size={18} /> Chọn ảnh QR
         </Button>
       </div>
+      <p className="muted" style={{ fontSize: "0.82rem", margin: 0 }}>
+        Mẹo iPhone để không bị hỏi quyền camera nhiều lần: bấm biểu tượng thanh
+        địa chỉ Safari → <b>Cài đặt trang web</b> → <b>Camera</b> → chọn{" "}
+        <b>Cho phép</b>.
+      </p>
       <input
         ref={upload}
         hidden

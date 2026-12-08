@@ -31,7 +31,7 @@ export function PeriodPicker({
         <ChevronLeft size={18} />
       </button>
       <input
-        className="min-h-11 min-w-0 w-auto max-w-full rounded-lg border border-slate-200 px-2"
+        className="min-h-11 min-w-0 w-auto max-w-full rounded-lg border border-slate-200 px-2 text-base"
         aria-label={monthOnly ? "Chọn tháng" : "Chọn ngày"}
         type={monthOnly ? "month" : "date"}
         value={value}

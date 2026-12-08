@@ -1,6 +1,15 @@
 import { lazy, Suspense } from "react";
 import { Link } from "react-router-dom";
-import { Wallet, Target, Flame, ChartPie, TriangleAlert } from "lucide-react";
+import {
+  Wallet,
+  Target,
+  Flame,
+  ChartPie,
+  TriangleAlert,
+  Landmark,
+  Tags,
+  PiggyBank,
+} from "lucide-react";
 import { Card, Empty, ErrorText } from "../../components/ui";
 import {
   useData,
@@ -78,6 +87,20 @@ export default function DashboardPage() {
   return (
     <>
       <h1>Tổng quan</h1>
+      <div className="quick-links">
+        <Link to="/budgets" className="quick-link">
+          <PiggyBank size={20} />
+          <span>Ngân sách</span>
+        </Link>
+        <Link to="/budgets" className="quick-link">
+          <Tags size={20} />
+          <span>Danh mục</span>
+        </Link>
+        <Link to="/banks" className="quick-link">
+          <Landmark size={20} />
+          <span>Nối ngân hàng</span>
+        </Link>
+      </div>
       <ErrorText error={stats.error || goals.error || reflection.error} />
       <div className="kpis">
         {kpis.map((k) => (
