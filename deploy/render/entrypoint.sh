@@ -4,9 +4,16 @@ set -e
 RENDER_PORT="${PORT:-10000}"
 export PORT="$RENDER_PORT"
 
-# Nếu FRONTEND_URL chưa đặt, tự lấy từ RENDER_EXTERNAL_URL của Render
-if [ -z "$FRONTEND_URL" ] && [ -n "$RENDER_EXTERNAL_URL" ]; then
-  export FRONTEND_URL="$RENDER_EXTERNAL_URL"
+# Tự động bổ sung RENDER_EXTERNAL_URL vào FRONTEND_URL để tránh lỗi 403 Origin/CORS trên Render
+if [ -n "$RENDER_EXTERNAL_URL" ]; then
+  if [ -z "$FRONTEND_URL" ]; then
+    export FRONTEND_URL="$RENDER_EXTERNAL_URL"
+  else
+    case ",$FRONTEND_URL," in
+      *",$RENDER_EXTERNAL_URL,"*) ;;
+      *) export FRONTEND_URL="$FRONTEND_URL,$RENDER_EXTERNAL_URL" ;;
+    esac
+  fi
 fi
 
 echo "[render] Configuring Nginx on port $RENDER_PORT..."
