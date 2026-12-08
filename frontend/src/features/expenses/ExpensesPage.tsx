@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
 import { Badge, Button, Card, Empty, ErrorText } from "../../components/ui";
 import { apiClient, useAuth } from "../../lib/api";
 import { dataKey, useData, usePeriod } from "../../lib/data";
@@ -87,10 +86,6 @@ function ExpenseList({ month }: { month: string }) {
         <Button className="primary" onClick={() => setEditing("new")}>
           + Khoản chi
         </Button>
-      </div>
-      <div className="chips">
-        <Link to="/budgets">Ngân sách & danh mục</Link>
-        <Link to="/banks">Ngân hàng đã nối</Link>
       </div>
       <Card>
         <form
