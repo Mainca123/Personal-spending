@@ -2,8 +2,10 @@ import { useState } from "react";
 import {
   ArrowRight,
   WalletCards,
-  ScanLine,
-  ChartNoAxesCombined,
+  Target,
+  Flame,
+  CheckCircle2,
+  Sparkles,
 } from "lucide-react";
 import { z } from "zod";
 import { useMutation } from "@tanstack/react-query";
@@ -27,25 +29,65 @@ export default function AuthPage({
   return (
     <main className="auth">
       <aside className="auth-art">
-        <div className="brand">
-          <WalletCards />
-          {env.appName}
+        <div className="gon-brand">
+          <span className="gon-mark">
+            <WalletCards size={20} />
+          </span>
+          <strong>{env.appName}</strong>
+          <span className="gon-tag">Chi tiêu · Mục tiêu · Việc tốt</span>
         </div>
-        <div className="art-wallet" aria-hidden="true">
-          <div className="paper"></div>
-          <div className="wallet-face">
-            <WalletCards size={76} />
-            <span>₫</span>
+
+        <div className="gon-preview" aria-hidden="true">
+          <div className="gon-preview-head">
+            <div>
+              <span className="gon-kicker">Hôm nay của bạn</span>
+              <h3>Nhịp sống cân bằng</h3>
+            </div>
+            <span className="gon-streak">
+              <Flame size={14} /> 12 ngày
+            </span>
+          </div>
+
+          <div className="gon-metric">
+            <div className="gon-metric-top">
+              <span className="gon-metric-label">
+                <WalletCards size={15} /> Chi tiêu tháng
+              </span>
+              <strong>62% hạn mức</strong>
+            </div>
+            <div className="gon-bar">
+              <span style={{ width: "62%" }} />
+            </div>
+          </div>
+
+          <div className="gon-row">
+            <span className="gon-metric-label">
+              <Target size={15} /> Mục tiêu hôm nay
+            </span>
+            <span className="gon-pill">
+              <CheckCircle2 size={13} /> 3 / 4 xong
+            </span>
+          </div>
+
+          <div className="gon-row">
+            <span className="gon-metric-label">
+              <Sparkles size={15} /> Nhật ký việc tốt
+            </span>
+            <span className="gon-pill lime">3 / 5 · +20đ</span>
           </div>
         </div>
-        <div>
-          <h2>Tài chính cá nhân</h2>
-          <p>
-            <ChartNoAxesCombined size={20} /> Theo dõi chi tiêu và ngân sách
+
+        <div className="gon-copy">
+          <h2>Sống gọn mỗi ngày.</h2>
+          <p className="gon-lead">
+            Chi tiêu rõ ràng qua VietQR, mục tiêu có hướng, và giữ nhịp việc tốt
+            trong cùng một không gian tối giản.
           </p>
-          <p>
-            <ScanLine size={20} /> Ghi giao dịch bằng VietQR
-          </p>
+          <div className="gon-mobile-pills" aria-hidden="true">
+            <span>Chi tiêu &amp; QR</span>
+            <span>Mục tiêu</span>
+            <span>Việc tốt</span>
+          </div>
         </div>
       </aside>
       <section className="auth-panel">
@@ -58,8 +100,8 @@ export default function AuthPage({
         )}
         <p className="muted">
           {register
-            ? "Đăng ký để bắt đầu ghi chi tiêu."
-            : "Đăng nhập để mở sổ chi tiêu của bạn."}
+            ? "Tạo không gian Gọn của riêng bạn trong vài giây."
+            : "Đăng nhập để tiếp tục nhịp sống gọn gàng của bạn."}
         </p>
         <form
           key={register ? "register" : "login"}

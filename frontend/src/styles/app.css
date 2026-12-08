@@ -749,68 +749,164 @@ article.tx.tx-cancelled {
   background: #fcfdf9;
 }
 .auth-art {
+  position: relative;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 35px;
+  gap: 28px;
   align-items: flex-start;
-  padding: clamp(28px, 5vw, 84px);
+  padding: clamp(28px, 4.5vw, 68px);
   background:
-    radial-gradient(ellipse at 78% 35%, #2b6550, transparent 62%), #113e37;
+    radial-gradient(circle at 82% 22%, rgba(169, 232, 163, 0.22), transparent 46%),
+    radial-gradient(circle at 14% 88%, rgba(45, 138, 114, 0.35), transparent 52%),
+    linear-gradient(155deg, #0d332d 0%, #13443b 55%, #0b2b26 100%);
   color: #fff;
   overflow: hidden;
 }
-.auth-art h2 {
-  font-size: clamp(2rem, 4vw, 4rem);
-  line-height: 1.15;
-}
-.auth-art p {
+.gon-brand {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-top: 16px;
-  color: #deebdf;
+  gap: 10px;
+  flex-wrap: wrap;
 }
-.art-wallet {
-  position: relative;
-  width: 70%;
-  aspect-ratio: 1.5;
-  align-self: center;
-  transform: rotate(-9deg);
-}
-.paper,
-.wallet-face {
-  position: absolute;
-  inset: 0;
-  border-radius: 16px;
-}
-.paper {
-  transform: rotate(-12deg) translateY(-15%);
-  background: repeating-linear-gradient(
-    0deg,
-    #adcd92 0 12px,
-    #a6c58d 13px 14px
-  );
-  border: 5px solid #c3dfa8;
-}
-.wallet-face {
-  display: flex;
-  align-items: center;
-  justify-content: space-around;
-  color: #274f3a;
-  background: linear-gradient(130deg, #e2f8b5, #b4d88d);
-  border: 2px solid #c5dfaa;
-  box-shadow: 0 25px 36px #09271c44;
-}
-.wallet-face span {
+.gon-mark {
   display: grid;
   place-items: center;
-  background: #305d45;
-  border-radius: 50%;
-  height: 60px;
-  width: 60px;
-  color: #c9ed91;
-  font-size: 2.1rem;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: var(--lime);
+  color: #0e342e;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.2);
+}
+.gon-brand strong {
+  font-size: 1.35rem;
+  letter-spacing: -0.02em;
+}
+.gon-tag {
+  font-size: 0.78rem;
+  color: #cde3d8;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+.gon-preview {
+  width: min(410px, 100%);
+  align-self: center;
+  display: grid;
+  gap: 14px;
+  padding: 22px;
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow:
+    0 24px 50px rgba(4, 20, 17, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+.gon-preview-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+.gon-kicker {
+  display: block;
+  font-size: 0.74rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #b7d7c8;
+}
+.gon-preview-head h3 {
+  margin: 4px 0 0;
+  font-size: 1.08rem;
+  font-weight: 600;
+  color: #ffffff;
+}
+.gon-streak {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--lime);
+  color: #0e342e;
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.gon-metric {
+  display: grid;
+  gap: 8px;
+}
+.gon-metric-top,
+.gon-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.gon-row {
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+.gon-metric-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.88rem;
+  color: #e4f1ea;
+}
+.gon-metric-top strong {
+  font-size: 0.86rem;
+  color: var(--lime);
+}
+.gon-bar {
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+.gon-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #c9ed91, #7be0a5);
+}
+.gon-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.12);
+  color: #eff8f3;
+}
+.gon-pill.lime {
+  background: rgba(201, 237, 145, 0.18);
+  color: #d9f7aa;
+}
+.gon-copy h2 {
+  font-size: clamp(2rem, 3.6vw, 3.2rem);
+  line-height: 1.12;
+  letter-spacing: -0.025em;
+  margin: 0;
+}
+.gon-lead {
+  margin-top: 12px;
+  max-width: 42ch;
+  color: #d0e4d9;
+  line-height: 1.55;
+  font-size: 0.96rem;
+}
+.gon-mobile-pills {
+  display: none;
 }
 .auth-panel {
   width: min(460px, 100%);
@@ -973,29 +1069,32 @@ article.tx.tx-cancelled {
   }
   .auth-art {
     position: relative;
-    min-height: 185px;
-    padding: 24px;
-    gap: 20px;
+    min-height: auto;
+    padding: 24px 22px 22px;
+    gap: 14px;
   }
-  .auth-art h2 {
-    font-size: 1.6rem;
-  }
-  .auth-art p {
+  .gon-tag,
+  .gon-preview,
+  .gon-lead {
     display: none;
   }
-  .art-wallet {
-    position: absolute;
-    width: 90px;
-    right: 30px;
-    bottom: 27px;
+  .gon-copy h2 {
+    font-size: 1.55rem;
   }
-  .wallet-face svg {
-    width: 28px;
+  .gon-mobile-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 10px;
   }
-  .wallet-face span {
-    height: 24px;
-    width: 24px;
-    font-size: 1rem;
+  .gon-mobile-pills span {
+    font-size: 0.76rem;
+    font-weight: 600;
+    color: #d9f7aa;
+    background: rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    padding: 4px 10px;
+    border-radius: 999px;
   }
   .auth-panel {
     margin: 20px auto;
