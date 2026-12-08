@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { apiClient, ApiError } from "../lib/api";
 import { env } from "../lib/env";
-import { client } from "../lib/data";
+import { refreshResources } from "../lib/data";
 import { notify } from "../components/ui";
 import type { Transaction } from "../lib/types";
 export const pendingKey = (user: string) => "pendingTxId:" + user;
@@ -24,7 +24,6 @@ export function useReturnFromBank(user: string) {
     if (raw && JSON.parse(raw).id === id) localStorage.removeItem(key);
     setTransaction(null);
     setError("");
-    void client.invalidateQueries();
   }
   useEffect(() => {
     let active = true,
@@ -50,6 +49,7 @@ export function useReturnFromBank(user: string) {
           if (!current()) return;
           if (tx.status !== "pending") {
             finish(tx.id);
+            void refreshResources();
             notify(
               tx.status === "cancelled"
                 ? "Giao dịch đã hủy."

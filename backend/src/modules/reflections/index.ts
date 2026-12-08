@@ -131,6 +131,13 @@ export function reflectionRoutes(app: FastifyInstance) {
         type: z.enum(["good", "bad"]),
       })
       .parse(req.body);
+    const trimmedPlan = q.improvementPlan?.trim() || null;
+    if (q.type === "bad" && !trimmedPlan)
+      throw new ApiError(
+        422,
+        "IMPROVEMENT_PLAN_REQUIRED",
+        "Vui lòng nhập cách cải thiện cho điều chưa tốt.",
+      );
     return db.transaction(async (tx) => {
       const user = uid(req);
       const previous = await lockStats(tx, user);
@@ -150,7 +157,12 @@ export function reflectionRoutes(app: FastifyInstance) {
         );
       const [item] = await tx
         .insert(r)
-        .values({ ...q, userId: user, createdAt: sql`clock_timestamp()` })
+        .values({
+          ...q,
+          improvementPlan: q.type === "bad" ? trimmedPlan : null,
+          userId: user,
+          createdAt: sql`clock_timestamp()`,
+        })
         .returning();
       const backfill =
         previous.lastQualifiedDate !== null &&
@@ -183,19 +195,38 @@ export function reflectionRoutes(app: FastifyInstance) {
       });
     });
   });
-  app.patch("/reflections/:id", async (req) =>
-    ok(
+  app.patch("/reflections/:id", async (req) => {
+    const body = patch(editable).parse(req.body);
+    const existing = required(
+      (
+        await db
+          .select({ id: r.id, type: r.type })
+          .from(r)
+          .where(and(eq(r.userId, uid(req)), eq(r.id, idOf(req))))
+      )[0],
+    );
+    if (existing.type === "bad" && "improvementPlan" in body) {
+      const cleaned = body.improvementPlan?.trim() || null;
+      if (!cleaned)
+        throw new ApiError(
+          422,
+          "IMPROVEMENT_PLAN_REQUIRED",
+          "Vui lòng nhập cách cải thiện cho điều chưa tốt.",
+        );
+      body.improvementPlan = cleaned;
+    }
+    return ok(
       required(
         (
           await db
             .update(r)
-            .set({ ...patch(editable).parse(req.body), updatedAt: new Date() })
+            .set({ ...body, updatedAt: new Date() })
             .where(and(eq(r.userId, uid(req)), eq(r.id, idOf(req))))
             .returning()
         )[0],
       ),
-    ),
-  );
+    );
+  });
   app.delete("/reflections/:id", async (req) =>
     db.transaction(async (tx) => {
       await lockStats(tx, uid(req));

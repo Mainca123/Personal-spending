@@ -92,16 +92,19 @@ export function JournalSection({ day, type }: { day: Journal; type: Kind }) {
       const failure = error as {
         status?: number;
         code?: string;
+        message?: string;
         response?: { status?: number };
       };
       setMessage(
-        failure.status === 422 ||
-          failure.response?.status === 422 ||
-          failure.code === "LIMIT_EXCEEDED"
-          ? "Chưa lưu được. Hãy kiểm tra nội dung và giới hạn " +
-              limit +
-              " mục mỗi ngày."
-          : "Chưa lưu được thay đổi. Vui lòng thử lại.",
+        failure.code === "IMPROVEMENT_PLAN_REQUIRED"
+          ? failure.message || "Vui lòng nhập cách cải thiện cho điều chưa tốt."
+          : failure.status === 422 ||
+              failure.response?.status === 422 ||
+              failure.code === "LIMIT_EXCEEDED"
+            ? "Chưa lưu được. Hãy kiểm tra nội dung và giới hạn " +
+                limit +
+                " mục mỗi ngày."
+            : "Chưa lưu được thay đổi. Vui lòng thử lại.",
       );
     },
     onSuccess: (reward, change, temp) => {
@@ -210,7 +213,7 @@ export function JournalSection({ day, type }: { day: Journal; type: Kind }) {
         className="grid gap-2"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!locked && content.trim())
+          if (!locked && content.trim() && (good || plan.trim()))
             save.mutate({
               action: editing ? "edit" : "add",
               id: editing?.id,
@@ -232,9 +235,11 @@ export function JournalSection({ day, type }: { day: Journal; type: Kind }) {
         </label>
         {!good && (
           <label>
-            Cách cải thiện lần sau (tùy chọn)
+            Cách cải thiện lần sau *
             <input
               className={field}
+              required
+              placeholder="Ví dụ: Đặt nhắc nhở sớm hơn 15 phút"
               disabled={locked}
               maxLength={300}
               value={plan}
@@ -248,7 +253,7 @@ export function JournalSection({ day, type }: { day: Journal; type: Kind }) {
               "min-h-11 rounded-lg px-4 text-white disabled:opacity-50 " +
               (good ? "bg-emerald-700" : "bg-indigo-700")
             }
-            disabled={locked || !content.trim()}
+            disabled={locked || !content.trim() || (!good && !plan.trim())}
           >
             {editing ? "Lưu chỉnh sửa" : "Ghi lại"}
           </button>

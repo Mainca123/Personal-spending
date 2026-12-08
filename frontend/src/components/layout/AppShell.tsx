@@ -10,6 +10,7 @@ import {
   Target,
   Heart,
   Settings,
+  ShieldCheck,
   ChevronLeft,
   ChevronRight,
   Plus,
@@ -47,6 +48,7 @@ function NavItem({ item }: { item: (typeof items)[number] }) {
   );
 }
 export function DesktopSidebar() {
+  const admin = useAuth((s) => s.session?.user.role === "admin");
   return (
     <aside className="sidebar">
       <Link className="brand" to="/">
@@ -57,6 +59,15 @@ export function DesktopSidebar() {
         {items.map((item) => (
           <NavItem key={item.to} item={item} />
         ))}
+        {admin && (
+          <NavItem
+            item={{
+              to: "/admin",
+              icon: ShieldCheck,
+              label: "Quản trị (Admin)",
+            }}
+          />
+        )}
       </nav>
     </aside>
   );

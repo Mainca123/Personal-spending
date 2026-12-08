@@ -71,6 +71,7 @@
     background: white;
     padding: 9px 12px;
     font: inherit;
+    font-size: 16px;
     color: inherit;
   }
   input[type="color"] {
@@ -304,8 +305,9 @@
   inset: 0 auto 0 0;
   width: 240px;
   padding: 30px 16px;
-  background: #113e37;
-  color: #f4f9f1;
+  background: #f7faf7;
+  color: var(--ink);
+  border-right: 1px solid var(--edge);
   overflow: auto;
 }
 .brand {
@@ -325,6 +327,9 @@
   gap: 5px;
   margin-top: 42px;
 }
+.sidebar .brand svg {
+  color: #287461;
+}
 .sidebar nav a {
   display: flex;
   align-items: center;
@@ -332,16 +337,67 @@
   min-height: 47px;
   padding: 10px 15px;
   border-radius: 10px;
-  color: #e0eee4;
+  color: #37574f;
+}
+.sidebar nav a:hover {
+  background: #edf4ed;
 }
 .sidebar nav a.active {
-  background: var(--lime);
+  background: #daeddf;
   color: var(--ink);
   font-weight: 650;
 }
-.sidebar nav a:last-child {
+.sidebar nav a[href="/settings"] {
   margin-top: 25px;
-  border-top: 1px solid #ffffff20;
+}
+.bank-options summary {
+  cursor: pointer;
+  color: var(--quiet);
+}
+.bank-options label {
+  margin-top: 10px;
+}
+.password-field {
+  display: grid;
+  gap: 6px;
+}
+.password-control {
+  position: relative;
+}
+.password-control input {
+  padding-right: 48px;
+}
+.password-control .btn {
+  position: absolute;
+  inset: 0 0 0 auto;
+  background: transparent;
+  border-color: transparent;
+  padding: 0;
+}
+.password-settings form {
+  max-width: 30rem;
+  margin-top: 1rem;
+}
+.admin-section {
+  display: grid;
+  gap: 12px;
+}
+.admin-section .filters {
+  margin: 0;
+}
+.admin-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border-top: 1px solid var(--edge);
+  padding-top: 12px;
+}
+.admin-row div {
+  flex: 1 1 14rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .workspace {
   margin-left: 240px;
@@ -504,7 +560,7 @@
 .scan-area {
   display: grid;
   place-items: center;
-  min-height: 220px;
+  height: clamp(220px, 45vh, 420px);
   background: #123d37;
   color: var(--lime);
   border-radius: 13px;
@@ -512,9 +568,15 @@
 }
 .scan-area > div {
   width: 100%;
+  height: 100%;
 }
-.scan-area > div:empty {
-  display: none;
+.scan-area > * {
+  grid-area: 1 / 1;
+}
+.scan-area video {
+  width: 100% !important;
+  height: 100%;
+  object-fit: cover;
 }
 .toast {
   position: fixed;
@@ -726,5 +788,12 @@
   }
   .chips .btn {
     flex-grow: 1;
+  }
+}
+@media (max-width: 767px), (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea {
+    font-size: 16px !important;
   }
 }

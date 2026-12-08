@@ -2,10 +2,10 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation } from "@tanstack/react-query";
 import { Card, Button, ErrorText, notify } from "../../components/ui";
-import { AmountField } from "../expenses/ExpenseForm";
+import { CurrencyInput } from "../../components/ui/CurrencyInput";
 import { BudgetMeter } from "../budgets/BudgetMeter";
 import { apiClient, useAuth } from "../../lib/api";
-import { useData, client } from "../../lib/data";
+import { useData, refreshResources } from "../../lib/data";
 import {
   accountLabel,
   type Account,
@@ -22,7 +22,6 @@ import {
   pendingKey,
   rememberPending,
 } from "../../hooks/useReturnFromBank";
-import { useDeviceType } from "../../hooks/useDeviceType";
 import { Reader } from "./Reader";
 async function copy(text: string) {
   try {
@@ -33,8 +32,7 @@ async function copy(text: string) {
   }
 }
 export default function QrScannerPage() {
-  const [qr, setQr] = useState<VietQR | null>(null),
-    mobile = useDeviceType().mobile;
+  const [qr, setQr] = useState<VietQR | null>(null);
   return (
     <>
       <h1>Quét VietQR</h1>
@@ -44,7 +42,7 @@ export default function QrScannerPage() {
         ) : (
           <>
             <h2>Quét mã chuyển khoản</h2>
-            <Reader auto={mobile} onRead={setQr} />
+            <Reader onRead={setQr} />
           </>
         )}
       </Card>
@@ -101,7 +99,7 @@ function Payment({ qr, reset }: { qr: VietQR; reset: () => void }) {
         value,
         desc,
       );
-      void client.invalidateQueries();
+      void refreshResources();
       return { url, desc };
     },
     onSuccess: ({ url }) => window.location.assign(url),
@@ -175,7 +173,7 @@ function Payment({ qr, reset }: { qr: VietQR; reset: () => void }) {
           {budget && budget.alertLevel !== "safe" && (
             <BudgetMeter budget={budget} />
           )}
-          <AmountField
+          <CurrencyInput
             value={amount}
             onChange={setAmount}
             readOnly={qr.amount !== null}

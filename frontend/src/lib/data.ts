@@ -1,8 +1,7 @@
 import { useMutation, useQuery, QueryClient } from "@tanstack/react-query";
 import { create } from "zustand";
 import { apiClient, useAuth } from "./api";
-import { monthKey } from "./format";
-import { dateKey } from "./format";
+import { dateKey, monthKey } from "./format";
 import type { Reflection } from "./types";
 export const client = new QueryClient({
   defaultOptions: { queries: { staleTime: 30000, retry: false } },
@@ -30,19 +29,34 @@ export function useGoalSummary(month: string) {
 export function useData<T>(path: string) {
   const id = useAuth((s) => s.session?.user.id);
   return useQuery({
-    queryKey: [id, path],
+    queryKey: dataKey(path, id),
     queryFn: () => apiClient.get<T>(path),
     enabled: !!id,
   });
 }
+export function dataKey(path: string, userId: string | undefined) {
+  const resource = path.slice(1).split(/[/?]/, 1)[0];
+  return [resource, userId, path];
+}
+const financeResources = ["transactions", "stats", "budgets", "categories"];
+export async function refreshResources(resources = financeResources) {
+  await Promise.all(
+    resources.map(async (resource) => {
+      const queryKey = [resource];
+      await client.cancelQueries({ queryKey });
+      await client.invalidateQueries({ queryKey, refetchType: "all" });
+    }),
+  );
+}
 export function useWrite<T = void>(
   action: (values: T) => Promise<unknown>,
   done?: () => void,
+  resources = financeResources,
 ) {
   return useMutation({
     mutationFn: action,
-    onSuccess: () => {
-      void client.invalidateQueries();
+    onSuccess: async () => {
+      await refreshResources(resources);
       done?.();
     },
   });

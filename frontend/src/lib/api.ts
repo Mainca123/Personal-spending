@@ -1,8 +1,9 @@
 import { create } from "zustand";
 import { env } from "./env";
+import type { User } from "./types";
 interface Session {
   accessToken: string;
-  user: { id: string; email: string; fullName: string };
+  user: User;
 }
 interface Envelope<T> {
   data: T;
@@ -75,7 +76,9 @@ async function request<T>(path: string, method = "GET", body?: unknown) {
     if (
       !(e instanceof ApiError) ||
       e.status !== 401 ||
-      (path.startsWith("/auth/") && path !== "/auth/me") ||
+      (path.startsWith("/auth/") &&
+        path !== "/auth/me" &&
+        path !== "/auth/change-password") ||
       !before
     )
       throw e;

@@ -11,6 +11,7 @@ import { db, pool } from "./config/db.js";
 import { users } from "./db/schema.js";
 import { ApiError, uid, ok, required } from "./utils/api.js";
 import { authRoutes, publicUser } from "./modules/auth/index.js";
+import { adminRoutes, requireAdmin } from "./modules/admin/index.js";
 import { bankRoutes, catalogRoute } from "./modules/banks/index.js";
 import { categoryRoutes } from "./modules/categories/index.js";
 import { budgetRoutes } from "./modules/budgets/index.js";
@@ -39,6 +40,7 @@ export async function buildApp() {
   });
   await app.register(rateLimit, { global: false, timeWindow: "1 minute" });
   const queryRoutes = new Set([
+    "/api/v1/admin/users",
     "/api/v1/budgets",
     "/api/v1/stats/overview",
     "/api/v1/transactions",
@@ -72,7 +74,8 @@ export async function buildApp() {
   });
   // Authenticate personal endpoints before selecting the rate-limit bucket.
   app.addHook("onRequest", async (req) => {
-    if (req.routeOptions.config.personal) await req.jwtVerify();
+    if (req.routeOptions.config.admin) await requireAdmin(req);
+    else if (req.routeOptions.config.personal) await req.jwtVerify();
   });
   app.addHook(
     "onRequest",
@@ -168,6 +171,7 @@ export async function buildApp() {
   await app.register(
     async (api) => {
       authRoutes(api);
+      await api.register(adminRoutes, { prefix: "/admin" });
       catalogRoute(api);
       await api.register(async (personal) => {
         personal.addHook("onRoute", (route) => {
@@ -201,5 +205,6 @@ export async function buildApp() {
 declare module "fastify" {
   interface FastifyContextConfig {
     personal?: boolean;
+    admin?: boolean;
   }
 }

@@ -1,11 +1,12 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { Routes, Route, Navigate } from "react-router-dom";
-import { useMutation } from "@tanstack/react-query";
-import { logout, refresh, useAuth, ApiError } from "./lib/api";
+import { refresh, useAuth, ApiError } from "./lib/api";
 import { client } from "./lib/data";
-import { Button, Card, ErrorText, Toast } from "./components/ui";
+import { Toast } from "./components/ui";
 import AppShell from "./components/layout/AppShell";
 const AuthPage = lazy(() => import("./features/auth/AuthPage"));
+const SettingsPage = lazy(() => import("./features/auth/SettingsPage"));
+const AdminPage = lazy(() => import("./features/admin/AdminPage"));
 const Dashboard = lazy(() => import("./features/dashboard/DashboardPage"));
 const Expenses = lazy(() => import("./features/expenses/ExpensesPage"));
 const Banks = lazy(() => import("./features/banks/BanksPage"));
@@ -15,22 +16,9 @@ const Goals = lazy(() => import("./features/goals/GoalsPage"));
 const Reflections = lazy(
   () => import("./features/reflections/ReflectionsPage"),
 );
-function SettingsPage() {
-  const session = useAuth((s) => s.session);
-  const signOut = useMutation({ mutationFn: logout });
-  return (
-    <>
-      <h1>Cài đặt</h1>
-      <Card>
-        <h2>{session?.user.fullName}</h2>
-        <p>{session?.user.email}</p>
-        <ErrorText error={signOut.error} />
-        <Button onClick={() => signOut.mutate()} disabled={signOut.isPending}>
-          Đăng xuất
-        </Button>
-      </Card>
-    </>
-  );
+function AdminRoute() {
+  const admin = useAuth((s) => s.session?.user.role === "admin");
+  return admin ? <AdminPage /> : <Navigate to="/" replace />;
 }
 function ProtectedRoute() {
   const session = useAuth((s) => s.session),
@@ -82,6 +70,7 @@ export default function App() {
           <Route path="goals" element={<Goals />} />
           <Route path="reflections" element={<Reflections />} />
           <Route path="settings" element={<SettingsPage />} />
+          <Route path="admin" element={<AdminRoute />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

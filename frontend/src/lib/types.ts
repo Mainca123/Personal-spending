@@ -1,3 +1,9 @@
+export interface User {
+  id: string;
+  email: string;
+  fullName: string;
+  role: "user" | "admin";
+}
 export interface Category {
   id: string;
   name: string;
@@ -65,4 +71,4 @@ export interface Reflection {
   stats: { currentStreak: number; totalPoints: number };
 }
 export const accountLabel = (a: Account) =>
-  a.nickname || a.bank.shortName + " · " + a.accountNumber;
+  a.nickname || [a.bank.shortName, a.accountNumber].filter(Boolean).join(" · ");

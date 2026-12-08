@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { Badge, Button, Card, Empty, ErrorText } from "../../components/ui";
 import { apiClient, useAuth } from "../../lib/api";
-import { useData, usePeriod } from "../../lib/data";
+import { dataKey, useData, usePeriod } from "../../lib/data";
 import { dateKey, dateTime, money } from "../../lib/format";
 import {
   accountLabel,
@@ -41,7 +41,7 @@ function ExpenseList({ month }: { month: string }) {
   const path = "/transactions?" + params,
     user = useAuth((s) => s.session?.user.id);
   const tx = useQuery({
-    queryKey: [user, path],
+    queryKey: [...dataKey(path, user), "paginated"],
     queryFn: () => apiClient.list<Transaction>(path),
   });
   const cats = useData<Category[]>("/categories"),

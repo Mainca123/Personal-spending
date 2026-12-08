@@ -1,17 +1,23 @@
 import { randomBytes, createHash, createHmac } from "node:crypto";
 import argon2 from "argon2";
-import { and, eq, isNull, gt } from "drizzle-orm";
+import { and, eq, isNull, gt, sql } from "drizzle-orm";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 import { db, type Tx } from "../../config/db.js";
 import { env } from "../../config/env.js";
 import {
   users,
-  categories,
+  passwordResetRequests,
   refreshTokens,
-  userReflectionStats,
 } from "../../db/schema.js";
-import { ApiError, ok, label } from "../../utils/api.js";
+import { adminEmail, initializeUser } from "../../db/user-defaults.js";
+import { ApiError, ok, label, uid } from "../../utils/api.js";
+import {
+  hashPassword,
+  newPasswordSchema,
+  passwordChangeTarget,
+  replacePassword,
+} from "./passwords.js";
 
 declare module "@fastify/jwt" {
   interface FastifyJWT {
@@ -26,21 +32,12 @@ const credentials = {
     .transform((v) => v.toLowerCase()),
   password: z.string().min(1).max(256),
 };
-const defaults = [
-  "Ăn uống",
-  "Di chuyển",
-  "Mua sắm",
-  "Hóa đơn & Nhà cửa",
-  "Sức khỏe",
-  "Học tập",
-  "Giải trí",
-  "Khác",
-];
 export const publicUser = {
   id: users.id,
   email: users.email,
   fullName: users.fullName,
   timezone: users.timezone,
+  role: users.role,
 };
 const hash = (value: string) =>
   createHash("sha256").update(value).digest("hex");
@@ -54,19 +51,17 @@ const invalid = () =>
   new ApiError(401, "UNAUTHORIZED", "Thông tin đăng nhập không hợp lệ.");
 async function issue(
   tx: Tx,
-  user: { id: string; email: string; fullName: string; timezone: string },
+  user: Pick<typeof users.$inferSelect, keyof typeof publicUser>,
 ) {
   const token = createHmac("sha256", env.JWT_REFRESH_SECRET)
     .update(randomBytes(48))
     .digest("base64url");
   const maxAge = env.JWT_REFRESH_EXPIRES_DAYS * 86400;
-  await tx
-    .insert(refreshTokens)
-    .values({
-      userId: user.id,
-      tokenHash: hash(token),
-      expiresAt: new Date(Date.now() + maxAge * 1000),
-    });
+  await tx.insert(refreshTokens).values({
+    userId: user.id,
+    tokenHash: hash(token),
+    expiresAt: new Date(Date.now() + maxAge * 1000),
+  });
   return { user, token, maxAge };
 }
 export function authRoutes(app: FastifyInstance) {
@@ -87,16 +82,11 @@ export function authRoutes(app: FastifyInstance) {
     const { email, password, fullName } = z
       .strictObject({
         ...credentials,
-        password: z.string().min(8).max(256),
+        password: newPasswordSchema,
         fullName: label(120),
       })
       .parse(req.body);
-    const passwordHash = await argon2.hash(password, {
-      type: argon2.argon2id,
-      memoryCost: 19456,
-      timeCost: 2,
-      parallelism: 1,
-    });
+    const passwordHash = await hashPassword(password);
     return send(
       reply,
       await db.transaction(async (tx) => {
@@ -104,54 +94,116 @@ export function authRoutes(app: FastifyInstance) {
           .insert(users)
           .values({ email, fullName, passwordHash, timezone: env.APP_TIMEZONE })
           .returning(publicUser);
-        await tx
-          .insert(categories)
-          .values(
-            defaults.map((name, sortOrder) => ({
-              userId: user.id,
-              name,
-              sortOrder,
-              isDefault: true,
-            })),
-          );
-        await tx.insert(userReflectionStats).values({ userId: user.id });
+        await initializeUser(tx, user.id);
         return issue(tx, user);
       }),
     );
   });
   app.post("/auth/login", async (req, reply) => {
-    const { email, password } = z.strictObject(credentials).parse(req.body);
-    const [record] = await db
-      .select({ ...publicUser, passwordHash: users.passwordHash })
-      .from(users)
-      .where(eq(users.email, email));
-    if (!record || !(await argon2.verify(record.passwordHash, password)))
-      throw invalid();
-    const { passwordHash, ...user } = record;
-    return send(reply, await db.transaction((tx) => issue(tx, user)));
+    const { email, password } = z
+      .strictObject({
+        ...credentials,
+        email: z.union([
+          credentials.email,
+          z.literal("admin").transform(() => adminEmail),
+        ]),
+      })
+      .parse(req.body);
+    return send(
+      reply,
+      await db.transaction(async (tx) => {
+        const [record] = await tx
+          .select({ ...publicUser, passwordHash: users.passwordHash })
+          .from(users)
+          .where(eq(users.email, email))
+          .for("share");
+        if (!record || !(await argon2.verify(record.passwordHash, password)))
+          throw invalid();
+        const { passwordHash, ...user } = record;
+        return issue(tx, user);
+      }),
+    );
   });
+  app.post("/auth/forgot-password", async (req) => {
+    const { email, note } = z
+      .strictObject({
+        email: credentials.email,
+        note: z.string().trim().max(300).optional(),
+      })
+      .parse(req.body);
+    await db.transaction(async (tx) => {
+      const [user] = await tx
+        .select({ id: users.id, email: users.email })
+        .from(users)
+        .where(
+          and(sql`lower(${users.email}) = ${email}`, eq(users.role, "user")),
+        )
+        .for("share");
+      if (user)
+        await tx
+          .insert(passwordResetRequests)
+          .values({ userId: user.id, email: user.email, note })
+          .onConflictDoNothing();
+    });
+    return ok({
+      ok: true,
+      message: "Yêu cầu cấp lại mật khẩu đã được gửi tới quản trị viên.",
+    });
+  });
+  app.post(
+    "/auth/change-password",
+    { config: { personal: true } },
+    async (req) => {
+      const userId = uid(req);
+      await db.transaction(async (tx) => {
+        const user = await passwordChangeTarget(tx, userId);
+        const { currentPassword, newPassword } = z
+          .strictObject({
+            currentPassword: credentials.password,
+            newPassword: newPasswordSchema,
+          })
+          .parse(req.body);
+        if (!(await argon2.verify(user.passwordHash, currentPassword)))
+          throw invalid();
+        const token = req.cookies.refresh_token;
+        await replacePassword(
+          tx,
+          userId,
+          newPassword,
+          token ? hash(token) : undefined,
+        );
+      });
+      return ok({ ok: true });
+    },
+  );
   app.post("/auth/refresh", async (req, reply) => {
     const token = req.cookies.refresh_token;
     if (!token) throw invalid();
     return send(
       reply,
       await db.transaction(async (tx) => {
+        // Lock the user before the token, as password changes do. This keeps a
+        // concurrent rotation from issuing a new session after revocation.
+        const tokenHash = hash(token);
+        const [user] = await tx
+          .select(publicUser)
+          .from(users)
+          .innerJoin(refreshTokens, eq(refreshTokens.userId, users.id))
+          .where(eq(refreshTokens.tokenHash, tokenHash))
+          .for("share", { of: users });
+        if (!user) throw invalid();
         const [old] = await tx
           .update(refreshTokens)
           .set({ revokedAt: new Date() })
           .where(
             and(
-              eq(refreshTokens.tokenHash, hash(token)),
+              eq(refreshTokens.tokenHash, tokenHash),
               isNull(refreshTokens.revokedAt),
               gt(refreshTokens.expiresAt, new Date()),
             ),
           )
           .returning({ userId: refreshTokens.userId });
         if (!old) throw invalid();
-        const [user] = await tx
-          .select(publicUser)
-          .from(users)
-          .where(eq(users.id, old.userId));
         return issue(tx, user);
       }),
     );

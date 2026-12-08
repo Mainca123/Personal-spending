@@ -1,5 +1,8 @@
 import { db, pool } from "../config/db.js";
-import { vietnamBanks } from "./schema.js";
+import { env } from "../config/env.js";
+import { hashPassword } from "../modules/auth/passwords.js";
+import { users, vietnamBanks } from "./schema.js";
+import { adminEmail, initializeUser } from "./user-defaults.js";
 const banks = [
   ["ICB", "970415", "VietinBank", "Công Thương Việt Nam"],
   ["VCB", "970436", "Vietcombank", "Ngoại thương Việt Nam"],
@@ -42,6 +45,20 @@ try {
       })),
     )
     .onConflictDoNothing();
+  await db.transaction(async (tx) => {
+    const [admin] = await tx
+      .insert(users)
+      .values({
+        email: adminEmail,
+        fullName: "Quản trị viên",
+        role: "admin",
+        timezone: env.APP_TIMEZONE,
+        passwordHash: await hashPassword("Admin0973@"),
+      })
+      .onConflictDoNothing()
+      .returning({ id: users.id });
+    if (admin) await initializeUser(tx, admin.id);
+  });
 } finally {
   await pool.end();
 }

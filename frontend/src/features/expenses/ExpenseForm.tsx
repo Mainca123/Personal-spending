@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { AdaptiveDialog, Button, ErrorText } from "../../components/ui";
+import { CurrencyInput } from "../../components/ui/CurrencyInput";
 import { useData, useWrite } from "../../lib/data";
 import { apiClient } from "../../lib/api";
 import { inputDate } from "../../lib/format";
@@ -9,48 +10,6 @@ import {
   type Account,
   type Transaction,
 } from "../../lib/types";
-export function AmountField({
-  value,
-  onChange,
-  quick = false,
-  required = true,
-  readOnly = false,
-}: {
-  value: string;
-  onChange: (s: string) => void;
-  quick?: boolean;
-  required?: boolean;
-  readOnly?: boolean;
-}) {
-  return (
-    <>
-      <label>
-        Số tiền (đ)
-        <input
-          type="number"
-          inputMode="numeric"
-          min="1"
-          step="1"
-          max={Number.MAX_SAFE_INTEGER}
-          required={required}
-          readOnly={readOnly}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-        />
-      </label>
-      {quick && (
-        <div className="chips">
-          {[10000, 50000, 100000].map((n) => (
-            <Button key={n} onClick={() => onChange(String(Number(value) + n))}>
-              +{n / 1000}k
-            </Button>
-          ))}
-          <Button onClick={() => onChange(value + "000")}>000</Button>
-        </div>
-      )}
-    </>
-  );
-}
 export function ExpenseForm({
   item,
   close,
@@ -91,7 +50,7 @@ export function ExpenseForm({
           save.mutate(new FormData(e.currentTarget));
         }}
       >
-        <AmountField value={amount} onChange={setAmount} quick />
+        <CurrencyInput value={amount} onChange={setAmount} quick />
         <label>
           Danh mục
           <select

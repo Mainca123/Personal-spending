@@ -36,10 +36,14 @@ export default function BanksPage() {
               {a.isDefault && <Badge>Mặc định</Badge>}
             </div>
             <h2>{a.nickname || a.bank.shortName}</h2>
-            <p>
-              {a.bank.shortName} · {a.accountNumber}
-            </p>
-            <p className="muted">{a.accountHolder}</p>
+            {(a.nickname || a.accountNumber) && (
+              <p>
+                {[a.nickname && a.bank.shortName, a.accountNumber]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+            )}
+            {a.accountHolder && <p className="muted">{a.accountHolder}</p>}
             <div className="heading">
               <Badge>SePay {a.sepayEnabled ? "bật" : "tắt"}</Badge>
               <Button onClick={() => setEditing(a)}>Quản lý</Button>
@@ -66,32 +70,29 @@ function AccountForm({
   catalog: Bank[];
   close: () => void;
 }) {
-  const [search, setSearch] = useState(""),
-    [code, setCode] = useState(account?.bankCode || "");
-  const options = catalog.filter((b) =>
-    (b.code + " " + b.shortName + " " + b.fullName)
-      .toLocaleLowerCase("vi")
-      .includes(search.toLocaleLowerCase("vi")),
+  const [code, setCode] = useState(account?.bankCode || "");
+  const bank = catalog.find((b) => b.code === code);
+  const save = useWrite(
+    (f: FormData) => {
+      const settings = {
+        bankCode: code,
+        accountNumber: String(f.get("number") ?? "").trim(),
+        accountHolder: String(f.get("holder") ?? "").trim(),
+        nickname: String(f.get("nickname") || "").trim() || null,
+        sepayEnabled: f.has("sepay"),
+        isDefault: f.has("default"),
+      };
+      return account
+        ? apiClient.patch("/banks/accounts/" + account.id, settings)
+        : apiClient.post("/banks/accounts", settings);
+    },
+    close,
+    ["banks"],
   );
-  const bank = account?.bank || catalog.find((b) => b.code === code);
-  const save = useWrite((f: FormData) => {
-    const settings = {
-      nickname: String(f.get("nickname") || "").trim() || null,
-      sepayEnabled: f.has("sepay"),
-      isDefault: f.has("default"),
-    };
-    return account
-      ? apiClient.patch("/banks/accounts/" + account.id, settings)
-      : apiClient.post("/banks/accounts", {
-          ...settings,
-          bankCode: code,
-          accountHolder: f.get("holder"),
-          accountNumber: f.get("number"),
-        });
-  }, close);
   const remove = useWrite(
     () => apiClient.delete("/banks/accounts/" + account!.id),
     close,
+    ["banks", "transactions"],
   );
   const busy = save.isPending || remove.isPending;
   return (
@@ -107,54 +108,21 @@ function AccountForm({
           save.mutate(new FormData(e.currentTarget));
         }}
       >
-        {account ? (
-          <strong>
-            {account.bank.shortName} · {account.accountNumber}
-          </strong>
-        ) : (
-          <>
-            <label>
-              Tìm ngân hàng
-              <input
-                type="search"
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  setCode("");
-                }}
-                placeholder="Tên hoặc mã ngân hàng"
-              />
-            </label>
-            <label>
-              Ngân hàng
-              <select
-                value={code}
-                required
-                onChange={(e) => setCode(e.target.value)}
-              >
-                <option value="">Chọn ngân hàng</option>
-                {options.map((b) => (
-                  <option value={b.code} key={b.code}>
-                    {b.shortName} · {b.code}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Số tài khoản
-              <input
-                name="number"
-                inputMode="numeric"
-                maxLength={40}
-                required
-              />
-            </label>
-            <label>
-              Tên chủ tài khoản
-              <input name="holder" maxLength={120} required />
-            </label>
-          </>
-        )}
+        <label>
+          Ngân hàng
+          <select
+            value={code}
+            required
+            onChange={(e) => setCode(e.target.value)}
+          >
+            <option value="">Chọn ngân hàng</option>
+            {catalog.map((b) => (
+              <option value={b.code} key={b.code}>
+                {b.shortName} · {b.code}
+              </option>
+            ))}
+          </select>
+        </label>
         <label>
           Tên gợi nhớ
           <input
@@ -180,6 +148,28 @@ function AccountForm({
           />{" "}
           Bật SePay Webhook
         </label>
+        <details className="bank-options">
+          <summary>
+            Thông tin tùy chọn (chỉ cần nếu dùng SePay đối soát)
+          </summary>
+          <label>
+            Số tài khoản
+            <input
+              name="number"
+              inputMode="numeric"
+              maxLength={40}
+              defaultValue={account?.accountNumber}
+            />
+          </label>
+          <label>
+            Tên chủ tài khoản
+            <input
+              name="holder"
+              maxLength={120}
+              defaultValue={account?.accountHolder}
+            />
+          </label>
+        </details>
         {bank?.requiresSevqr && (
           <p className="notice warning">
             {bank.shortName} yêu cầu tiền tố SEVQR. Hệ thống chỉ tự gắn với QR

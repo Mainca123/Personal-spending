@@ -259,7 +259,12 @@ async function smoke() {
         ["bad", 2],
       ]) {
         for (let n = 1; n <= max + 1; n++) {
-          const body = { logDate: day, type, content: "Nhật ký QA " + n };
+          const body = {
+            logDate: day,
+            type,
+            content: "Nhật ký QA " + n,
+            ...(type === "bad" ? { improvementPlan: "Cải thiện QA " + n } : {}),
+          };
           if (n > max) {
             const error = await request("POST", "/reflections", body, {
               expected: 422,

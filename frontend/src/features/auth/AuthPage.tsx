@@ -7,9 +7,10 @@ import {
 } from "lucide-react";
 import { z } from "zod";
 import { useMutation } from "@tanstack/react-query";
-import { authenticate } from "../../lib/api";
+import { apiClient, authenticate } from "../../lib/api";
 import { env } from "../../lib/env";
-import { Button, ErrorText } from "../../components/ui";
+import { AdaptiveDialog, Button, ErrorText } from "../../components/ui";
+import { PasswordInput } from "../../components/ui/PasswordInput";
 export default function AuthPage({
   sessionError,
   retry,
@@ -18,6 +19,7 @@ export default function AuthPage({
   retry: () => void;
 }) {
   const [register, setRegister] = useState(false);
+  const [forgot, setForgot] = useState(false);
   const [error, setError] = useState("");
   const mutation = useMutation({
     mutationFn: (body: unknown) => authenticate(register, body),
@@ -60,11 +62,17 @@ export default function AuthPage({
             : "Đăng nhập để mở sổ chi tiêu của bạn."}
         </p>
         <form
+          key={register ? "register" : "login"}
           onSubmit={(e) => {
             e.preventDefault();
             const values = Object.fromEntries(new FormData(e.currentTarget));
             const schema = z.object({
-              email: z.email("Vui lòng nhập email hợp lệ."),
+              email: register
+                ? z.email("Vui lòng nhập email hợp lệ.")
+                : z.union(
+                    [z.email(), z.literal("admin")],
+                    "Vui lòng nhập email hoặc admin.",
+                  ),
               password: z
                 .string()
                 .min(
@@ -98,24 +106,24 @@ export default function AuthPage({
             </label>
           )}
           <label>
-            Email
+            {register ? "Email" : "Email hoặc admin"}
             <input
-              type="email"
+              type={register ? "email" : "text"}
               name="email"
-              autoComplete="email"
-              placeholder="ban@example.com"
+              autoComplete={register ? "email" : "username"}
+              autoCapitalize="none"
+              spellCheck={false}
+              placeholder={
+                register ? "ban@example.com" : "ban@example.com hoặc admin"
+              }
               required
             />
           </label>
-          <label>
-            Mật khẩu
-            <input
-              type="password"
-              name="password"
-              autoComplete={register ? "new-password" : "current-password"}
-              required
-            />
-          </label>
+          <PasswordInput
+            label="Mật khẩu"
+            name="password"
+            autoComplete={register ? "new-password" : "current-password"}
+          />
           {error && <p role="alert">{error}</p>}
           <ErrorText error={mutation.error} />
           <Button
@@ -131,6 +139,15 @@ export default function AuthPage({
             <ArrowRight size={17} />
           </Button>
         </form>
+        {!register && (
+          <Button
+            className="link"
+            disabled={mutation.isPending}
+            onClick={() => setForgot(true)}
+          >
+            Quên mật khẩu?
+          </Button>
+        )}
         <Button
           className="link"
           disabled={mutation.isPending}
@@ -145,6 +162,58 @@ export default function AuthPage({
             : "Chưa có tài khoản? Đăng ký"}
         </Button>
       </section>
+      {forgot && <ForgotPassword close={() => setForgot(false)} />}
     </main>
+  );
+}
+
+function ForgotPassword({ close }: { close: () => void }) {
+  const request = useMutation({
+    mutationFn: (data: FormData) =>
+      apiClient.post("/auth/forgot-password", {
+        email: String(data.get("email")).trim(),
+        note: String(data.get("note")).trim(),
+      }),
+  });
+  return (
+    <AdaptiveDialog
+      title="Quên mật khẩu"
+      onClose={() => {
+        if (!request.isPending) close();
+      }}
+    >
+      {request.isSuccess ? (
+        <>
+          <p className="notice safe" role="status">
+            Đã gửi yêu cầu đến quản trị viên để cấp mật khẩu mới.
+          </p>
+          <Button onClick={close}>Quay lại đăng nhập</Button>
+        </>
+      ) : (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            request.mutate(new FormData(e.currentTarget));
+          }}
+        >
+          <label>
+            Email đã đăng ký
+            <input type="email" name="email" autoComplete="email" required />
+          </label>
+          <label>
+            Ghi chú (tùy chọn)
+            <textarea name="note" rows={3} />
+          </label>
+          <ErrorText error={request.error} />
+          <Button
+            type="submit"
+            className="primary"
+            disabled={request.isPending}
+          >
+            Gửi yêu cầu
+          </Button>
+        </form>
+      )}
+    </AdaptiveDialog>
   );
 }

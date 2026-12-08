@@ -18,21 +18,61 @@ import {
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 
-export const users = pgTable("users", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  email: varchar("email", { length: 255 }).notNull().unique(),
-  passwordHash: text("password_hash").notNull(),
-  fullName: varchar("full_name", { length: 120 }).notNull(),
-  timezone: varchar("timezone", { length: 64 })
-    .notNull()
-    .default("Asia/Ho_Chi_Minh"),
-  createdAt: timestamp("created_at", { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-  updatedAt: timestamp("updated_at", { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-});
+export const users = pgTable(
+  "users",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    email: varchar("email", { length: 255 }).notNull().unique(),
+    passwordHash: text("password_hash").notNull(),
+    fullName: varchar("full_name", { length: 120 }).notNull(),
+    role: varchar("role", { length: 20, enum: ["user", "admin"] })
+      .notNull()
+      .default("user"),
+    dashboardRevision: bigint("dashboard_revision", { mode: "bigint" })
+      .notNull()
+      .default(0n),
+    timezone: varchar("timezone", { length: 64 })
+      .notNull()
+      .default("Asia/Ho_Chi_Minh"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [check("users_role_check", sql`${t.role} IN ('user', 'admin')`)],
+);
+
+export const passwordResetRequests = pgTable(
+  "password_reset_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }),
+    email: varchar("email", { length: 255 }).notNull(),
+    note: varchar("note", { length: 300 }).default(""),
+    status: varchar("status", { length: 20, enum: ["pending", "resolved"] })
+      .notNull()
+      .default("pending"),
+    resolvedBy: uuid("resolved_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    check(
+      "password_reset_requests_status_check",
+      sql`${t.status} IN ('pending', 'resolved')`,
+    ),
+    index("idx_password_reset_status_created").on(t.status, t.createdAt.desc()),
+    uniqueIndex("uq_password_reset_pending_user")
+      .on(t.userId)
+      .where(sql`status = 'pending'`),
+  ],
+);
 
 export const refreshTokens = pgTable(
   "refresh_tokens",
@@ -74,8 +114,12 @@ export const userBankAccounts = pgTable(
     bankCode: varchar("bank_code", { length: 20 })
       .notNull()
       .references(() => vietnamBanks.code),
-    accountNumber: varchar("account_number", { length: 40 }).notNull(),
-    accountHolder: varchar("account_holder", { length: 120 }).notNull(),
+    accountNumber: varchar("account_number", { length: 40 })
+      .notNull()
+      .default(""),
+    accountHolder: varchar("account_holder", { length: 120 })
+      .notNull()
+      .default(""),
     nickname: varchar("nickname", { length: 80 }),
     isDefault: boolean("is_default").notNull().default(false),
     sepayEnabled: boolean("sepay_enabled").notNull().default(false),

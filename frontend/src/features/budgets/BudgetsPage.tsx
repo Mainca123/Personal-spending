@@ -20,6 +20,7 @@ import { apiClient } from "../../lib/api";
 import { useData, usePeriod, useWrite } from "../../lib/data";
 import type { Budget, Budgets, Category } from "../../lib/types";
 import { BudgetMeter } from "./BudgetMeter";
+import { CurrencyInput } from "../../components/ui/CurrencyInput";
 const icons = {
   tag: Tag,
   utensils: Utensils,
@@ -125,13 +126,14 @@ function EditorForm({
   const budget = edit.kind === "budget" ? edit.item : undefined,
     category = edit.kind === "category" ? edit.item : undefined;
   const path = edit.kind === "budget" ? "/budgets" : "/categories";
+  const [limit, setLimit] = useState(budget ? String(budget.amountLimit) : "");
   const save = useWrite(async (data: FormData) => {
     const values = Object.fromEntries(data);
     const body =
       edit.kind === "category"
         ? values
         : {
-            amountLimit: Number(values.amountLimit),
+            amountLimit: Number(limit),
             warnThreshold: Number(values.warnThreshold),
             ...(!budget && { month, categoryId: values.categoryId || null }),
           };
@@ -177,17 +179,11 @@ function EditorForm({
                 ))}
               </select>
             </label>
-            <label>
-              Hạn mức (đ)
-              <input
-                name="amountLimit"
-                type="number"
-                min="1"
-                step="1"
-                required
-                defaultValue={budget?.amountLimit}
-              />
-            </label>
+            <CurrencyInput
+              label="Hạn mức (đ)"
+              value={limit}
+              onChange={setLimit}
+            />
             <label>
               Ngưỡng cảnh báo (%)
               <input

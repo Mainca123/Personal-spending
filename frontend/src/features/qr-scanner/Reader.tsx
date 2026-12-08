@@ -2,32 +2,32 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Camera, ImagePlus, ScanLine } from "lucide-react";
 import { Button } from "../../components/ui";
 import { parseVietQR, type VietQR } from "../../lib/vietqr";
-export function Reader({
-  onRead,
-  auto,
-}: {
-  onRead: (q: VietQR) => void;
-  auto: boolean;
-}) {
-  const [camera, setCamera] = useState(auto),
+export function Reader({ onRead }: { onRead: (q: VietQR) => void }) {
+  const [camera, setCamera] = useState(true),
     [file, setFile] = useState<File | null>(null),
     [error, setError] = useState("");
   const host = useId().replace(/[^a-zA-Z0-9_-]/g, "") + "-reader";
   const upload = useRef<HTMLInputElement>(null);
-  // Serialize stop/start when switching from a live camera to a file.
+  const fileSequence = useRef(0);
+  const viewfinder = useRef<HTMLDivElement>(null);
+  // A camera permission prompt can outlive the view that requested it.
   const queue = useRef(Promise.resolve());
   useEffect(() => {
-    if (!camera && !file) return;
+    if (!camera) return;
     let active = true;
     let scanner: import("html5-qrcode").Html5Qrcode | undefined;
-    function decoded(text: string) {
-      if (!active) return;
-      const result = parseVietQR(text);
-      if (result.isValid) {
-        active = false;
-        onRead(result);
-      } else setError("Mã này không phải VietQR chuyển khoản hợp lệ.");
-    }
+    let started = false;
+    const container = viewfinder.current!;
+    const observer = new MutationObserver(() => {
+      const video = container.querySelector("video");
+      if (video) {
+        video.playsInline = true;
+        video.muted = true;
+        video.autoplay = true;
+        observer.disconnect();
+      }
+    });
+    observer.observe(container, { childList: true, subtree: true });
     queue.current = queue.current
       .then(async () => {
         const { Html5Qrcode, Html5QrcodeSupportedFormats } =
@@ -37,39 +37,77 @@ export function Reader({
           formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE],
           verbose: false,
         });
-        if (file) decoded(await scanner.scanFile(file, false));
-        else
-          await scanner.start(
-            { facingMode: "environment" },
-            { fps: 8 },
-            decoded,
-            () => {},
-          );
+        await scanner.start(
+          { facingMode: "environment" },
+          { fps: 8 },
+          (text) => {
+            if (!active) return;
+            const qr = parseVietQR(text);
+            if (!qr.isValid) {
+              setError("Mã này không phải VietQR chuyển khoản hợp lệ.");
+              return;
+            }
+            active = false;
+            setCamera(false);
+            onRead(qr);
+          },
+          () => {},
+        );
+        started = true;
       })
-      .catch(() => {
+      .catch((cause) => {
         if (active) {
           setError(
-            file
-              ? "Không đọc được mã trong ảnh. Hãy chọn ảnh rõ hơn."
-              : "Không mở được camera. Hãy kiểm tra quyền camera hoặc chọn ảnh QR.",
+            /NotAllowed|Permission|SecurityError/i.test(String(cause))
+              ? "Quyền camera bị chặn. Hãy cho phép truy cập camera trong cài đặt trang web rồi bật lại camera."
+              : "Không mở được camera. Hãy kiểm tra camera, mở trang qua HTTPS hoặc chọn ảnh QR.",
           );
           setCamera(false);
         }
       });
     return () => {
       active = false;
+      observer.disconnect();
       queue.current = queue.current
         .then(async () => {
-          if (scanner?.isScanning) await scanner.stop();
-          if (document.getElementById(host)) scanner?.clear();
+          if (started) await scanner!.stop();
         })
         .catch(() => {});
     };
-  }, [camera, file, host, onRead]);
+  }, [camera, host, onRead]);
+  useEffect(() => {
+    if (!file) return;
+    let active = true;
+    // Keep image decoding available even while a camera prompt is pending.
+    const fileHost = document.createElement("div");
+    fileHost.id = host + "-file-" + ++fileSequence.current;
+    fileHost.hidden = true;
+    document.body.append(fileHost);
+    async function scan(image: File) {
+      try {
+        const { Html5Qrcode } = await import("html5-qrcode");
+        if (!active) return;
+        const reader = new Html5Qrcode(fileHost.id);
+        const qr = parseVietQR(await reader.scanFile(image, false));
+        if (!active) return;
+        if (qr.isValid) onRead(qr);
+        else setError("Mã này không phải VietQR chuyển khoản hợp lệ.");
+      } catch {
+        if (active)
+          setError("Không đọc được mã trong ảnh. Hãy chọn ảnh rõ hơn.");
+      } finally {
+        fileHost.remove();
+      }
+    }
+    void scan(file);
+    return () => {
+      active = false;
+    };
+  }, [file, host, onRead]);
   return (
     <>
       <div className="scan-area">
-        <div id={host} />
+        <div id={host} ref={viewfinder} />
         {!camera && <ScanLine size={88} strokeWidth={1} />}
       </div>
       {error && (

@@ -1,14 +1,16 @@
 import { beforeAll, afterAll, it, expect } from "vitest";
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { createServer } from "node:net";
 import { randomBytes } from "node:crypto";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
 import EmbeddedPostgres from "embedded-postgres";
 import dotenv from "dotenv";
 import type { FastifyInstance, HTTPMethods } from "fastify";
 
 let pg: EmbeddedPostgres, app: FastifyInstance;
+let stopDatabase: (() => Promise<void>) | undefined;
 let token: string, other: string, category: string, account: string;
 async function call(
   method: HTTPMethods,
@@ -39,8 +41,9 @@ beforeAll(async () => {
   const port = (listener.address() as { port: number }).port;
   await new Promise<void>((r) => listener.close(() => r()));
   const password = randomBytes(24).toString("hex");
+  const databaseDir = await mkdtemp(resolve("node_modules/.pg-test-"));
   pg = new EmbeddedPostgres({
-    databaseDir: await mkdtemp(resolve("node_modules/.pg-test-")),
+    databaseDir,
     port,
     password,
     persistent: false,
@@ -48,9 +51,44 @@ beforeAll(async () => {
     onLog: () => {},
   });
   await pg.initialise();
-  await pg.start();
+  if (process.platform === "win32") {
+    // The embedded runner uses taskkill on Windows. pg_ctl targets just this
+    // temporary cluster and waits for PostgreSQL to shut down cleanly.
+    const { pg_ctl, postgres } = await import(
+      "@embedded-postgres/windows-" + process.arch
+    );
+    const server = spawn(postgres, ["-D", databaseDir, "-p", String(port)], {
+      windowsHide: true,
+      env: { ...process.env, LC_MESSAGES: "C" },
+      stdio: ["ignore", "ignore", "pipe"],
+    });
+    const closed = once(server, "close");
+    stopDatabase = async () => {
+      if (server.exitCode === null) {
+        execFileSync(pg_ctl, ["stop", "-D", databaseDir, "-m", "fast", "-w"], {
+          windowsHide: true,
+        });
+      }
+      await closed;
+      await rm(databaseDir, { recursive: true });
+    };
+    await new Promise<void>((ready, reject) => {
+      server.once("error", reject);
+      server.once("exit", (code) =>
+        reject(new Error("PostgreSQL exited with code " + code)),
+      );
+      server.stderr.setEncoding("utf8").on("data", (message: string) => {
+        if (message.includes("database system is ready to accept connections"))
+          ready();
+      });
+    });
+  } else {
+    await pg.start();
+    stopDatabase = () => pg.stop();
+  }
   Object.assign(process.env, dotenv.parse(await readFile(".env.example")), {
     NODE_ENV: "test",
+    RATE_LIMIT_AUTH_MAX: "40",
     DATABASE_URL:
       "postgresql://postgres:" + password + "@127.0.0.1:" + port + "/postgres",
   });
@@ -71,6 +109,7 @@ beforeAll(async () => {
     );
     if (!token) token = session.accessToken;
     else other = session.accessToken;
+    expect(session.user.role).toBe("user");
   }
   const cats = await data("GET", "/categories");
   expect(cats).toHaveLength(8);
@@ -90,7 +129,7 @@ afterAll(async () => {
     await app.close();
     await (await import("../src/config/db.js")).pool.end();
   }
-  if (pg) await pg.stop();
+  await stopDatabase?.();
 }, 30000);
 it("connects to PostgreSQL and rotates and revokes refresh cookies", async () => {
   expect((await app.inject("/health")).json()).toEqual({
@@ -117,6 +156,9 @@ it("connects to PostgreSQL and rotates and revokes refresh cookies", async () =>
     session("refresh", cookie.value),
   ]);
   expect(results.map((r) => r.statusCode).sort()).toEqual([200, 401]);
+  expect(results.find((r) => r.statusCode === 200)!.json().data.user.role).toBe(
+    "user",
+  );
   const next = results.find((r) => r.statusCode === 200)!.cookies[0].value;
   expect((await session("logout", next)).json().data.ok).toBe(true);
   expect((await session("refresh", next)).statusCode).toBe(401);
@@ -247,7 +289,12 @@ it("confirms QR once on concurrent webhook deliveries and invalidates cached mon
 it("enforces concurrent daily caps and recalculates bonuses after deletions", async () => {
   const logDate = "2026-12-03";
   const add = (type: string, date = logDate) =>
-    call("POST", "/reflections", { type, logDate: date, content: "Entry" });
+    call("POST", "/reflections", {
+      type,
+      logDate: date,
+      content: "Entry",
+      ...(type === "bad" ? { improvementPlan: "Cải thiện lần sau" } : {}),
+    });
   for (const date of ["2026-12-01", "2026-12-02"]) await add("good", date);
   for (const [type, max] of [
     ["good", 5],
@@ -361,10 +408,18 @@ it("keeps account defaults unique and updates budgets after edits and category d
 });
 
 it("edits a reflection without changing its points and prevents cross-user changes", async () => {
+  const missingPlan = await call("POST", "/reflections", {
+    type: "bad",
+    logDate: "2026-11-02",
+    content: "Entry",
+  });
+  expect(missingPlan.statusCode).toBe(422);
+  expect(missingPlan.json().error.code).toBe("IMPROVEMENT_PLAN_REQUIRED");
   const entry = await data("POST", "/reflections", {
     type: "bad",
     logDate: "2026-11-02",
     content: "Entry",
+    improvementPlan: "Ngủ sớm hơn",
   });
   const url = "/reflections/" + entry.item.id;
   expect(
@@ -374,4 +429,282 @@ it("edits a reflection without changing its points and prevents cross-user chang
   expect(await data("PATCH", url, { improvementPlan: "Đi sớm" })).toMatchObject(
     { pointsAwarded: 0, improvementPlan: "Đi sớm" },
   );
+});
+
+const login = (email: string, password: string) =>
+  call("POST", "/auth/login", { email, password }, "");
+const refresh = (value: string) =>
+  app.inject({
+    method: "POST",
+    url: "/api/v1/auth/refresh",
+    cookies: { refresh_token: value },
+  });
+
+it("locks the seeded admin password and restricts all admin routes", async () => {
+  const session = (await login("admin", "Admin0973@")).json().data;
+  const { user, accessToken } = session;
+  expect(user).toMatchObject({
+    fullName: "Quản trị viên",
+    email: "admin@quanlychitieu.vn",
+    role: "admin",
+  });
+  expect(await data("GET", "/auth/me", undefined, accessToken)).toEqual(user);
+  expect(await data("GET", "/categories", undefined, accessToken)).toHaveLength(
+    8,
+  );
+  const locked = await call(
+    "POST",
+    "/auth/change-password",
+    {
+      currentPassword: "incorrect",
+      newPassword: "x",
+    },
+    accessToken,
+  );
+  expect(locked.statusCode).toBe(403);
+  expect(locked.json().error).toEqual({
+    code: "ADMIN_PASSWORD_LOCKED",
+    message:
+      "Tài khoản quản trị mặc định không được phép tự thay đổi mật khẩu.",
+  });
+  const reset = "/admin/users/" + user.id + "/reset-password";
+  expect(
+    (await call("POST", reset, { newPassword: "new-password" }, accessToken))
+      .statusCode,
+  ).toBe(403);
+  for (const auth of ["", token]) {
+    for (const res of [
+      await call("GET", "/admin/users", undefined, auth),
+      await call("GET", "/admin/reset-requests", undefined, auth),
+      await call("POST", reset, { newPassword: "new-password" }, auth),
+    ]) {
+      expect(res.statusCode).toBe(403);
+      expect(res.json().error.code).toBe("FORBIDDEN");
+    }
+  }
+});
+
+it("changes a regular user's password and keeps only the caller's refresh session", async () => {
+  const email = "change@example.com";
+  const currentPassword = "first-password",
+    newPassword = "second-password";
+  const first = await call(
+    "POST",
+    "/auth/register",
+    { email, fullName: "Change", password: currentPassword },
+    "",
+  );
+  const session = await login(email, currentPassword);
+  const access = session.json().data.accessToken;
+  expect(
+    (
+      await call(
+        "POST",
+        "/auth/change-password",
+        { currentPassword: "wrong", newPassword },
+        access,
+      )
+    ).statusCode,
+  ).toBe(401);
+  expect(
+    (
+      await call(
+        "POST",
+        "/auth/change-password",
+        { currentPassword, newPassword: "short" },
+        access,
+      )
+    ).statusCode,
+  ).toBe(400);
+  const changed = await app.inject({
+    method: "POST",
+    url: "/api/v1/auth/change-password",
+    headers: { authorization: "Bearer " + access },
+    cookies: { refresh_token: session.cookies[0].value },
+    payload: { currentPassword, newPassword },
+  });
+  expect(changed.json().data).toEqual({ ok: true });
+  expect((await refresh(first.cookies[0].value)).statusCode).toBe(401);
+  expect((await refresh(session.cookies[0].value)).statusCode).toBe(200);
+  expect((await login(email, currentPassword)).statusCode).toBe(401);
+  expect((await login(email, newPassword)).statusCode).toBe(200);
+});
+
+it("deduplicates forgot-password requests and atomically resolves them on admin reset", async () => {
+  const email = "reset@example.com",
+    note = "Xin cấp lại mật khẩu";
+  const registered = await call(
+    "POST",
+    "/auth/register",
+    {
+      email,
+      fullName: "Reset Tester",
+      password: "first-password",
+    },
+    "",
+  );
+  const userId = registered.json().data.user.id;
+  const secondSession = await login(email, "first-password");
+  const admin = (await login("admin@quanlychitieu.vn", "Admin0973@")).json()
+    .data;
+  const forgot = (address: string) =>
+    data("POST", "/auth/forgot-password", { email: address, note }, "");
+  const responses = await Promise.all([
+    forgot(email.toUpperCase()),
+    forgot(email),
+    forgot("missing@example.com"),
+    forgot(admin.user.email),
+  ]);
+  for (const response of responses)
+    expect(response).toEqual({
+      ok: true,
+      message: "Yêu cầu cấp lại mật khẩu đã được gửi tới quản trị viên.",
+    });
+  const search = () =>
+    data(
+      "GET",
+      "/admin/users?search=RESET%20TESTER",
+      undefined,
+      admin.accessToken,
+    );
+  expect(await search()).toEqual([
+    expect.objectContaining({
+      id: userId,
+      email,
+      role: "user",
+      pendingReset: true,
+    }),
+  ]);
+  const list = () =>
+    data("GET", "/admin/reset-requests", undefined, admin.accessToken);
+  const pending = await list();
+  expect(pending).toEqual([
+    expect.objectContaining({
+      userId,
+      email,
+      fullName: "Reset Tester",
+      note,
+      status: "pending",
+      resolvedAt: null,
+    }),
+  ]);
+  const resetPath = "/admin/users/" + userId + "/reset-password";
+  expect(
+    (await call("POST", resetPath, { newPassword: "short" }, admin.accessToken))
+      .statusCode,
+  ).toBe(400);
+  expect(
+    await data(
+      "POST",
+      resetPath,
+      { newPassword: "admin-issued-password" },
+      admin.accessToken,
+    ),
+  ).toEqual({ ok: true, userId });
+  expect(await list()).toEqual([
+    { ...pending[0], status: "resolved", resolvedAt: expect.any(String) },
+  ]);
+  expect((await search())[0].pendingReset).toBe(false);
+  const { pool } = await import("../src/config/db.js");
+  expect(
+    (
+      await pool.query(
+        "SELECT resolved_by FROM password_reset_requests WHERE id=$1",
+        [pending[0].id],
+      )
+    ).rows[0].resolved_by,
+  ).toBe(admin.user.id);
+  for (const session of [registered, secondSession])
+    expect((await refresh(session.cookies[0].value)).statusCode).toBe(401);
+  expect((await login(email, "first-password")).statusCode).toBe(401);
+  expect((await login(email, "admin-issued-password")).statusCode).toBe(200);
+  await forgot(email);
+  expect((await list()).map((r: { status: string }) => r.status)).toEqual([
+    "pending",
+    "resolved",
+  ]);
+});
+
+it("links a bank by code alone and prevents duplicate empty accounts per user and bank", async () => {
+  const bank = { bankCode: "ICB" };
+  const linked = await data("POST", "/banks/accounts", bank);
+  expect(linked).toMatchObject({
+    ...bank,
+    accountNumber: "",
+    accountHolder: "",
+  });
+  const duplicate = await call("POST", "/banks/accounts", {
+    ...bank,
+    accountNumber: "",
+    accountHolder: "",
+  });
+  expect(duplicate.statusCode).toBe(409);
+  await data("PATCH", "/banks/accounts/" + linked.id, { sepayEnabled: true });
+  expect(
+    await data("POST", "/transactions/qr-init", {
+      bankAccountId: linked.id,
+      categoryId: category,
+      qrType: "static",
+      modifiable: true,
+      recipientBankBin: "970436",
+      recipientAccount: "99999",
+    }),
+  ).toMatchObject({ trackingCode: null, willAutoConfirmBySePay: false });
+  expect(await data("POST", "/banks/accounts", bank, other)).toMatchObject({
+    ...bank,
+    accountNumber: "",
+  });
+});
+
+it("applies the public auth rate limit to forgot-password requests", async () => {
+  const forgot = () =>
+    app.inject({
+      method: "POST",
+      url: "/api/v1/auth/forgot-password",
+      remoteAddress: "192.0.2.50",
+      payload: { email: "unknown@example.com" },
+    });
+  for (let i = 0; i < Number(process.env.RATE_LIMIT_AUTH_MAX); i++) {
+    expect((await forgot()).statusCode).toBe(200);
+  }
+  expect((await forgot()).statusCode).toBe(429);
+});
+
+it("refreshes warmed stats, budgets and expense lists immediately after committed writes", async () => {
+  const month = "2027-01",
+    nextMonth = "2027-02";
+  const stats = (m: string) => data("GET", "/stats/overview?month=" + m);
+  const budgets = () => data("GET", "/budgets?month=" + month);
+  await data("POST", "/budgets", {
+    month,
+    categoryId: null,
+    amountLimit: 1000,
+  });
+  expect((await budgets()).overall.spentAmount).toBe(0);
+  expect((await stats(month)).totalSpent).toBe(0);
+  expect((await stats(nextMonth)).previousMonthSpent).toBe(0);
+  const expense = await data("POST", "/transactions", {
+    categoryId: category,
+    amount: 125,
+    description: "Lunch",
+    transactionDate: month + "-02T12:00:00Z",
+  });
+  expect((await budgets()).overall.spentAmount).toBe(125);
+  expect(await stats(month)).toMatchObject({
+    totalSpent: 125,
+    overallBudget: { spentAmount: 125 },
+  });
+  expect((await stats(nextMonth)).previousMonthSpent).toBe(125);
+  expect(
+    await data("GET", "/transactions?direction=out&month=" + month),
+  ).toEqual([expense]);
+
+  // A different writer cannot call this process's in-memory invalidator.
+  const { pool } = await import("../src/config/db.js");
+  await pool.query("UPDATE transactions SET amount=250 WHERE id=$1", [
+    expense.id,
+  ]);
+  expect((await budgets()).overall.spentAmount).toBe(250);
+  expect((await stats(month)).totalSpent).toBe(250);
+  expect((await stats(nextMonth)).previousMonthSpent).toBe(250);
 });

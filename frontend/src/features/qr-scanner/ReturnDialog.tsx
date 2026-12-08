@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { checkPending, useReturnFromBank } from "../../hooks/useReturnFromBank";
-import { AmountField } from "../expenses/ExpenseForm";
+import { CurrencyInput } from "../../components/ui/CurrencyInput";
 import { AdaptiveDialog, Button, ErrorText, notify } from "../../components/ui";
 import { apiClient, ApiError } from "../../lib/api";
 import { useData, useWrite } from "../../lib/data";
@@ -49,8 +49,7 @@ function Confirm({
     notify(
       action === "confirm" ? "Đã ghi nhận khoản chi." : "Đã hủy giao dịch.",
     );
-    finish();
-  });
+  }, finish);
   return (
     <AdaptiveDialog
       title="Xác nhận giao dịch"
@@ -68,7 +67,7 @@ function Confirm({
           save.mutate("confirm");
         }}
       >
-        <AmountField value={amount} onChange={setAmount} />
+        <CurrencyInput value={amount} onChange={setAmount} />
         <label>
           Danh mục
           <select

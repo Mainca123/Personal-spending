@@ -112,7 +112,8 @@ export function transactionRoutes(app: FastifyInstance) {
         q.qrType === "static" &&
         q.modifiable &&
         !q.originalDescription?.trim() &&
-        bank.sepayEnabled;
+        bank.sepayEnabled &&
+        !!bank.accountNumber;
       for (let attempt = 0; attempt < 5; attempt++) {
         const trackingCode = track
           ? (bank.sepayPrefix || env.SEPAY_DEFAULT_PREFIX) +

@@ -53,8 +53,8 @@ export function bankRoutes(app: FastifyInstance) {
       .partial()
       .extend({
         bankCode: label(20),
-        accountNumber: label(40),
-        accountHolder: label(120),
+        accountNumber: z.string().trim().max(40).default(""),
+        accountHolder: z.string().trim().max(120).default(""),
       })
       .parse(req.body);
     const userId = uid(req);

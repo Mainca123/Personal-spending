@@ -1,6 +1,10 @@
 import { env } from "./env";
-export const money = (n: number) =>
-  new Intl.NumberFormat("vi-VN").format(n) + "đ";
+const dongFormatter = new Intl.NumberFormat("vi-VN");
+export const currencyDigits = (text: string) =>
+  text.replace(/\D/g, "").replace(/^0+(?=\d)/, "");
+export const formatCurrencyInput = (digits: string) =>
+  digits ? dongFormatter.format(BigInt(digits)) : "";
+export const money = (n: number) => dongFormatter.format(n) + "đ";
 const local = new Intl.DateTimeFormat("sv-SE", {
   timeZone: env.timezone,
   year: "numeric",
