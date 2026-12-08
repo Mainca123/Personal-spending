@@ -771,64 +771,88 @@ article.tx.tx-cancelled {
   overflow: hidden;
   z-index: 0;
 }
+.gon-aurora::before {
+  content: "";
+  position: absolute;
+  inset: -30% -60%;
+  background: linear-gradient(
+    115deg,
+    transparent 34%,
+    rgba(164, 240, 172, 0.16) 46%,
+    rgba(201, 237, 145, 0.24) 50%,
+    rgba(72, 220, 175, 0.14) 54%,
+    transparent 66%
+  );
+  filter: blur(28px);
+  animation: gon-bg-sweep 9s ease-in-out infinite alternate;
+  will-change: transform;
+}
 .gon-orb {
   position: absolute;
   border-radius: 50%;
-  filter: blur(72px);
+  filter: blur(56px);
   will-change: transform, opacity;
 }
 .gon-orb.orb-1 {
-  width: 380px;
-  height: 380px;
-  top: -8%;
-  right: -6%;
+  width: 340px;
+  height: 340px;
+  top: 20%;
+  left: 5%;
   background: radial-gradient(
     circle,
-    rgba(201, 237, 145, 0.34) 0%,
-    rgba(123, 224, 165, 0.14) 45%,
-    transparent 72%
-  );
-  animation: gon-drift-1 13s ease-in-out infinite alternate;
-}
-.gon-orb.orb-2 {
-  width: 420px;
-  height: 420px;
-  bottom: -14%;
-  left: -10%;
-  background: radial-gradient(
-    circle,
-    rgba(56, 206, 164, 0.32) 0%,
-    rgba(24, 122, 102, 0.16) 48%,
+    rgba(201, 237, 145, 0.48) 0%,
+    rgba(123, 224, 165, 0.22) 48%,
     transparent 74%
   );
-  animation: gon-drift-2 16s ease-in-out infinite alternate;
+  animation: gon-drift-1 8.5s ease-in-out infinite alternate;
+}
+.gon-orb.orb-2 {
+  width: 360px;
+  height: 360px;
+  top: 32%;
+  right: 2%;
+  background: radial-gradient(
+    circle,
+    rgba(56, 224, 178, 0.42) 0%,
+    rgba(26, 148, 120, 0.2) 50%,
+    transparent 74%
+  );
+  animation: gon-drift-2 10.5s ease-in-out infinite alternate;
+}
+@keyframes gon-bg-sweep {
+  0% {
+    transform: translate3d(-28%, -6%, 0);
+  }
+  100% {
+    transform: translate3d(28%, 6%, 0);
+  }
 }
 @keyframes gon-drift-1 {
   0% {
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(-10%, -12%, 0) scale(0.96);
     opacity: 0.78;
   }
   50% {
-    transform: translate3d(-70px, 55px, 0) scale(1.14);
+    transform: translate3d(42%, 14%, 0) scale(1.14);
     opacity: 1;
   }
   100% {
-    transform: translate3d(-25px, 110px, 0) scale(0.95);
+    transform: translate3d(78%, -8%, 0) scale(1.02);
     opacity: 0.85;
   }
 }
 @keyframes gon-drift-2 {
   0% {
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(10%, 16%, 0) scale(1);
     opacity: 0.72;
   }
   50% {
-    transform: translate3d(85px, -65px, 0) scale(1.12);
-    opacity: 0.96;
+    transform: translate3d(-45%, -10%, 0) scale(1.16);
+    opacity: 0.98;
   }
   100% {
-    transform: translate3d(40px, -110px, 0) scale(0.94);
-    opacity: 0.8;
+    transform: translate3d(-75%, 12%, 0) scale(0.95);
+    opacity: 0.82;
   }
 }
 .gon-brand {
@@ -982,6 +1006,7 @@ article.tx.tx-cancelled {
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .gon-aurora::before,
   .gon-orb,
   .gon-preview::after,
   .gon-bar span {
