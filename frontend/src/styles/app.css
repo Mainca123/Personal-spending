@@ -531,8 +531,19 @@
 .tx b {
   flex-shrink: 0;
 }
+.tx > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.tx strong {
+  display: block;
+  font-size: 1rem;
+  line-height: 1.3;
+}
 .tx-meta {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
