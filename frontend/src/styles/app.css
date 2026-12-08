@@ -423,7 +423,12 @@
   width: auto;
 }
 .period input {
-  max-width: 155px;
+  min-width: 195px;
+  max-width: 230px;
+}
+.mobile .period input {
+  min-width: 165px;
+  max-width: 195px;
 }
 .avatar {
   display: grid;
