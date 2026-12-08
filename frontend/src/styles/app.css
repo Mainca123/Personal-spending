@@ -756,12 +756,80 @@ article.tx.tx-cancelled {
   gap: 28px;
   align-items: flex-start;
   padding: clamp(28px, 4.5vw, 68px);
-  background:
-    radial-gradient(circle at 82% 22%, rgba(169, 232, 163, 0.22), transparent 46%),
-    radial-gradient(circle at 14% 88%, rgba(45, 138, 114, 0.35), transparent 52%),
-    linear-gradient(155deg, #0d332d 0%, #13443b 55%, #0b2b26 100%);
+  background: linear-gradient(155deg, #0b2e28 0%, #113e36 55%, #08231f 100%);
   color: #fff;
   overflow: hidden;
+}
+.auth-art > :not(.gon-aurora) {
+  position: relative;
+  z-index: 1;
+}
+.gon-aurora {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 0;
+}
+.gon-orb {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(72px);
+  will-change: transform, opacity;
+}
+.gon-orb.orb-1 {
+  width: 380px;
+  height: 380px;
+  top: -8%;
+  right: -6%;
+  background: radial-gradient(
+    circle,
+    rgba(201, 237, 145, 0.34) 0%,
+    rgba(123, 224, 165, 0.14) 45%,
+    transparent 72%
+  );
+  animation: gon-drift-1 13s ease-in-out infinite alternate;
+}
+.gon-orb.orb-2 {
+  width: 420px;
+  height: 420px;
+  bottom: -14%;
+  left: -10%;
+  background: radial-gradient(
+    circle,
+    rgba(56, 206, 164, 0.32) 0%,
+    rgba(24, 122, 102, 0.16) 48%,
+    transparent 74%
+  );
+  animation: gon-drift-2 16s ease-in-out infinite alternate;
+}
+@keyframes gon-drift-1 {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.78;
+  }
+  50% {
+    transform: translate3d(-70px, 55px, 0) scale(1.14);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(-25px, 110px, 0) scale(0.95);
+    opacity: 0.85;
+  }
+}
+@keyframes gon-drift-2 {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.72;
+  }
+  50% {
+    transform: translate3d(85px, -65px, 0) scale(1.12);
+    opacity: 0.96;
+  }
+  100% {
+    transform: translate3d(40px, -110px, 0) scale(0.94);
+    opacity: 0.8;
+  }
 }
 .gon-brand {
   display: flex;
@@ -792,6 +860,8 @@ article.tx.tx-cancelled {
   border-radius: 999px;
 }
 .gon-preview {
+  position: relative;
+  overflow: hidden;
   width: min(410px, 100%);
   align-self: center;
   display: grid;
@@ -799,12 +869,35 @@ article.tx.tx-cancelled {
   padding: 22px;
   border-radius: 22px;
   background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
   box-shadow:
     0 24px 50px rgba(4, 20, 17, 0.42),
-    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+.gon-preview::after {
+  content: "";
+  position: absolute;
+  inset: -40% -80%;
+  background: linear-gradient(
+    115deg,
+    transparent 42%,
+    rgba(255, 255, 255, 0.13) 50%,
+    transparent 58%
+  );
+  transform: translateX(-60%);
+  animation: gon-sheen 7.5s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes gon-sheen {
+  0%,
+  55% {
+    transform: translateX(-65%);
+  }
+  100% {
+    transform: translateX(65%);
+  }
 }
 .gon-preview-head {
   display: flex;
@@ -872,10 +965,28 @@ article.tx.tx-cancelled {
   overflow: hidden;
 }
 .gon-bar span {
+  position: relative;
   display: block;
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, #c9ed91, #7be0a5);
+  background: linear-gradient(90deg, #c9ed91, #7be0a5, #d9f7aa);
+  background-size: 200% 100%;
+  animation: gon-bar-flow 4.5s linear infinite;
+}
+@keyframes gon-bar-flow {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 200% 50%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gon-orb,
+  .gon-preview::after,
+  .gon-bar span {
+    animation: none;
+  }
 }
 .gon-pill {
   display: inline-flex;

@@ -29,6 +29,10 @@ export default function AuthPage({
   return (
     <main className="auth">
       <aside className="auth-art">
+        <div className="gon-aurora" aria-hidden="true">
+          <span className="gon-orb orb-1" />
+          <span className="gon-orb orb-2" />
+        </div>
         <div className="gon-brand">
           <span className="gon-mark">
             <WalletCards size={20} />
