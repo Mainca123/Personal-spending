@@ -1,0 +1,21 @@
+{
+  "name": "Quản Lý Chi Tiêu",
+  "short_name": "Chi tiêu",
+  "lang": "vi",
+  "start_url": "/",
+  "display": "standalone",
+  "theme_color": "#123d37",
+  "background_color": "#f6f7f2",
+  "icons": [
+    {
+      "src": "/wallet.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    },
+    {
+      "src": "/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    }
+  ]
+}

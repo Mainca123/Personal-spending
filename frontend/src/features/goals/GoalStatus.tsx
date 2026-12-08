@@ -1,0 +1,47 @@
+import { Check, Circle } from "lucide-react";
+import { type Goal, useToggle } from "./data";
+
+export function GoalStatus({ goal }: { goal: Goal }) {
+  const toggle = useToggle(goal);
+  const Icon = goal.isCompleted ? Check : Circle;
+  return (
+    <div>
+      <button
+        type="button"
+        aria-pressed={goal.isCompleted}
+        aria-label={"Đổi trạng thái " + goal.title}
+        className={
+          "inline-flex min-h-11 items-center gap-2 rounded-full border px-3 text-sm " +
+          (goal.isCompleted
+            ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+            : "border-slate-300 text-slate-600")
+        }
+        onClick={() => toggle.mutate(!goal.isCompleted)}
+      >
+        <Icon size={16} />
+        {goal.isCompleted ? "Đã hoàn thành" : "Chưa hoàn thành"}
+      </button>
+      {toggle.isError && (
+        <p role="alert">Chưa lưu được trạng thái. Bạn có thể thử lại.</p>
+      )}
+    </div>
+  );
+}
+
+export function GoalProgress({ rows }: { rows: Goal[] }) {
+  const done = rows.filter((g) => g.isCompleted).length;
+  const percent = rows.length ? Math.round((done * 100) / rows.length) : 0;
+  return (
+    <div className="space-y-1 text-sm text-slate-600">
+      <p>
+        Hoàn thành {done}/{rows.length} mục tiêu · {percent}%
+      </p>
+      <progress
+        aria-label="Tiến độ mục tiêu"
+        className="block h-2 w-full accent-teal-600"
+        max={100}
+        value={percent}
+      />
+    </div>
+  );
+}

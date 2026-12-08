@@ -1,0 +1,83 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: chitieu-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres_dev_pass}
+      POSTGRES_DB: ${POSTGRES_DB:-quanlychitieu}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-quanlychitieu}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: chitieu-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      HOST: 0.0.0.0
+      PORT: 3000
+      APP_TIMEZONE: ${APP_TIMEZONE:-Asia/Ho_Chi_Minh}
+      DATABASE_URL: ${DATABASE_URL:-postgresql://postgres:postgres_dev_pass@postgres:5432/quanlychitieu}
+      DB_POOL_MAX: ${DB_POOL_MAX:-15}
+      DB_POOL_IDLE_TIMEOUT_MS: ${DB_POOL_IDLE_TIMEOUT_MS:-30000}
+      DB_SSL: ${DB_SSL:-false}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-local_dev_access_secret_key_min_32_characters_987654}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-local_dev_refresh_secret_key_min_32_characters_123456}
+      JWT_ACCESS_EXPIRES_IN: ${JWT_ACCESS_EXPIRES_IN:-15m}
+      JWT_REFRESH_EXPIRES_DAYS: ${JWT_REFRESH_EXPIRES_DAYS:-14}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      COOKIE_SAME_SITE: ${COOKIE_SAME_SITE:-lax}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:8080}
+      SEPAY_WEBHOOK_API_KEY: ${SEPAY_WEBHOOK_API_KEY:-local_dev_sepay_webhook_key_12345}
+      SEPAY_DEFAULT_PREFIX: ${SEPAY_DEFAULT_PREFIX:-SEVQR}
+      CACHE_MAX_ITEMS: ${CACHE_MAX_ITEMS:-500}
+      CACHE_DASHBOARD_TTL_MS: ${CACHE_DASHBOARD_TTL_MS:-45000}
+      CACHE_BANK_TTL_MS: ${CACHE_BANK_TTL_MS:-86400000}
+      RATE_LIMIT_AUTH_MAX: ${RATE_LIMIT_AUTH_MAX:-20}
+      RATE_LIMIT_API_MAX: ${RATE_LIMIT_API_MAX:-120}
+      RATE_LIMIT_WEBHOOK_MAX: ${RATE_LIMIT_WEBHOOK_MAX:-60}
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: /api/v1
+        VITE_APP_NAME: ${VITE_APP_NAME:-Quản Lý Chi Tiêu}
+        VITE_DEFAULT_TIMEZONE: ${APP_TIMEZONE:-Asia/Ho_Chi_Minh}
+        VITE_SEPAY_POLL_INTERVAL_MS: ${VITE_SEPAY_POLL_INTERVAL_MS:-2000}
+        VITE_SEPAY_POLL_MAX_ATTEMPTS: ${VITE_SEPAY_POLL_MAX_ATTEMPTS:-3}
+    container_name: chitieu-web
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${APP_PORT:-8080}:80"
+    deploy:
+      resources:
+        limits:
+          memory: 64M
+
+volumes:
+  postgres_data:

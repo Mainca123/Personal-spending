@@ -1,0 +1,39 @@
+{
+  "name": "quan-ly-chi-tieu-backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc",
+    "start": "node dist/server.js",
+    "db:migrate": "tsx src/db/migrate.ts",
+    "db:seed": "tsx src/db/seed.ts",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fastify/cookie": "^11",
+    "@fastify/cors": "^11",
+    "@fastify/helmet": "^13",
+    "@fastify/jwt": "^9",
+    "@fastify/rate-limit": "^10",
+    "argon2": "^0.44",
+    "dotenv": "^17",
+    "drizzle-orm": "^0.45",
+    "fastify": "^5",
+    "lru-cache": "^11",
+    "pg": "^8",
+    "zod": "^4"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "@types/pg": "^8",
+    "tsx": "^4",
+    "typescript": "^5.9",
+    "vitest": "^3.2",
+    "embedded-postgres": "^16.13.0-beta.16"
+  }
+}

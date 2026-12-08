@@ -1,0 +1,17 @@
+@media (prefers-reduced-motion: no-preference) {
+  .journal-feedback {
+    display: inline-block;
+    animation: journal-feedback-in 220ms ease-out;
+  }
+
+  @keyframes journal-feedback-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+}

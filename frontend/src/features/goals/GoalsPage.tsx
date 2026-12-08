@@ -1,0 +1,207 @@
+import { useState } from "react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { apiClient } from "../../lib/api";
+import { type Goal, type Scope, useGoals, refreshGoals } from "./data";
+import { GoalEditor } from "./GoalEditor";
+import { GoalProgress, GoalStatus } from "./GoalStatus";
+import { dateKey, PeriodPicker } from "./period";
+
+const scopes: Scope[] = ["daily", "monthly", "long_term"];
+const names = { daily: "Ngày", monthly: "Tháng", long_term: "Dài hạn" };
+
+function GoalColumn({
+  scope,
+  period,
+  parents,
+  childrenByMonth,
+}: {
+  scope: Scope;
+  period?: string;
+  parents: Goal[];
+  childrenByMonth: Goal[];
+}) {
+  const query = useGoals(scope, period);
+  const client = useQueryClient();
+  const [filter, setFilter] = useState("all");
+  const [editor, setEditor] = useState<Goal | "new" | null>(null);
+  const remove = useMutation({
+    mutationFn: (id: string) => apiClient.delete("/goals/" + id),
+    onSuccess: () => refreshGoals(client),
+  });
+  const rows = query.data ?? [];
+  const visible = rows.filter(
+    (g) => filter === "all" || g.isCompleted === (filter === "done"),
+  );
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <select
+          className="min-h-11 rounded-lg border border-slate-200 px-2"
+          aria-label="Lọc trạng thái"
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+        >
+          <option value="all">Tất cả</option>
+          <option value="open">Chưa xong</option>
+          <option value="done">Đã xong</option>
+        </select>
+        <button
+          className="inline-flex min-h-11 items-center gap-1 rounded-lg bg-teal-700 px-3 text-white"
+          onClick={() => setEditor("new")}
+        >
+          <Plus size={16} />
+          Thêm
+        </button>
+      </div>
+      {query.isPending ? (
+        <p>Đang tải mục tiêu…</p>
+      ) : query.isError ? (
+        <button onClick={() => query.refetch()}>
+          Tải mục tiêu thất bại · Thử lại
+        </button>
+      ) : (
+        <>
+          <GoalProgress rows={rows} />
+          {!visible.length && (
+            <p className="py-4 text-sm text-slate-500">
+              {rows.length
+                ? "Chưa có mục tiêu khớp bộ lọc."
+                : "Chưa có mục tiêu trong kỳ này."}
+            </p>
+          )}
+          <ul className="divide-y divide-slate-200">
+            {visible.map((g) => {
+              const children = childrenByMonth.filter(
+                (m) => m.parentId === g.id,
+              );
+              return (
+                <li key={g.id} className="space-y-2 py-4">
+                  <p className="text-xs text-slate-600">
+                    Ưu tiên {["", "cao", "trung bình", "thấp"][g.priority]}
+                  </p>
+                  <h3
+                    className={
+                      "break-words font-semibold " +
+                      (g.isCompleted ? "text-slate-500 line-through" : "")
+                    }
+                  >
+                    {g.title}
+                  </h3>
+                  {g.note && (
+                    <p className="whitespace-pre-wrap break-words text-sm text-slate-600">
+                      {g.note}
+                    </p>
+                  )}
+                  {children.length > 0 && (
+                    <div className="rounded-lg bg-slate-50 p-2">
+                      <p className="text-sm">Mục tiêu tháng trực thuộc</p>
+                      <GoalProgress rows={children} />
+                    </div>
+                  )}
+                  <div className="flex flex-wrap items-center justify-between gap-1">
+                    <GoalStatus goal={g} />
+                    <div className="flex">
+                      <button
+                        className="grid size-11 place-items-center"
+                        aria-label={"Sửa " + g.title}
+                        onClick={() => setEditor(g)}
+                      >
+                        <Pencil size={16} />
+                      </button>
+                      <button
+                        className="grid size-11 place-items-center"
+                        aria-label={"Xóa " + g.title}
+                        disabled={remove.isPending}
+                        onClick={() => {
+                          if (window.confirm("Xóa mục tiêu “" + g.title + "”?"))
+                            remove.mutate(g.id);
+                        }}
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+      {remove.isError && (
+        <p role="alert">Chưa xóa được mục tiêu. Vui lòng thử lại.</p>
+      )}
+      {editor && (
+        <GoalEditor
+          goal={editor === "new" ? undefined : editor}
+          scope={scope}
+          period={period}
+          parents={parents}
+          onClose={() => setEditor(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+export default function GoalsPage() {
+  const [tab, setTab] = useState<Scope>("daily");
+  const [day, setDay] = useState(() => dateKey());
+  const [month, setMonth] = useState(() => dateKey().slice(0, 7));
+  const parents = useGoals("long_term");
+  const monthly = useGoals("monthly");
+  return (
+    <div className="space-y-5 text-slate-900">
+      <h1 className="text-3xl font-semibold tracking-tight">Mục tiêu</h1>
+      <nav
+        aria-label="Phạm vi mục tiêu"
+        className="flex gap-1 rounded-xl bg-slate-100 p-1 lg:hidden"
+      >
+        {scopes.map((s) => (
+          <button
+            key={s}
+            aria-pressed={s === tab}
+            onClick={() => setTab(s)}
+            className={
+              "min-h-11 flex-1 rounded-lg " +
+              (s === tab ? "bg-white font-semibold shadow-sm" : "")
+            }
+          >
+            {names[s]}
+          </button>
+        ))}
+      </nav>
+      <div className="grid items-start gap-4 lg:grid-cols-3">
+        {scopes.map((s) => (
+          <section
+            key={s}
+            className={
+              "min-w-0 space-y-4 rounded-2xl border border-slate-200 bg-white p-4 " +
+              (s !== tab ? "hidden lg:block" : "")
+            }
+          >
+            <h2 className="text-xl font-semibold">
+              Mục tiêu {names[s].toLowerCase()}
+            </h2>
+            {s === "daily" && <PeriodPicker value={day} onChange={setDay} />}
+            {s === "monthly" && (
+              <PeriodPicker value={month} onChange={setMonth} />
+            )}
+            <GoalColumn
+              key={s === "daily" ? day : s === "monthly" ? month : s}
+              scope={s}
+              period={s === "daily" ? day : s === "monthly" ? month : undefined}
+              parents={parents.data ?? []}
+              childrenByMonth={s === "long_term" ? (monthly.data ?? []) : []}
+            />
+            {s === "long_term" && monthly.isError && (
+              <button onClick={() => monthly.refetch()}>
+                Thử tải lại tiến độ mục tiêu tháng
+              </button>
+            )}
+          </section>
+        ))}
+      </div>
+    </div>
+  );
+}

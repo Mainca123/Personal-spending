@@ -1,0 +1,255 @@
+import { useState } from "react";
+import {
+  Tag,
+  Utensils,
+  Car,
+  House,
+  ShoppingBag,
+  Heart,
+  Book,
+  Gamepad2,
+} from "lucide-react";
+import {
+  AdaptiveDialog,
+  Button,
+  Card,
+  ErrorText,
+  Empty,
+} from "../../components/ui";
+import { apiClient } from "../../lib/api";
+import { useData, usePeriod, useWrite } from "../../lib/data";
+import type { Budget, Budgets, Category } from "../../lib/types";
+import { BudgetMeter } from "./BudgetMeter";
+const icons = {
+  tag: Tag,
+  utensils: Utensils,
+  car: Car,
+  house: House,
+  "shopping-bag": ShoppingBag,
+  heart: Heart,
+  book: Book,
+  gamepad: Gamepad2,
+};
+const names = [
+  "Thẻ",
+  "Ăn uống",
+  "Di chuyển",
+  "Nhà cửa",
+  "Mua sắm",
+  "Sức khỏe",
+  "Học tập",
+  "Giải trí",
+];
+export function CategoryIcon({ category: c }: { category: Category }) {
+  const Icon = icons[c.icon as keyof typeof icons] || Tag;
+  return <Icon size={20} color={c.color} />;
+}
+type Editor =
+  { kind: "budget"; item?: Budget } | { kind: "category"; item?: Category };
+export default function BudgetsPage() {
+  const month = usePeriod((s) => s.month),
+    cats = useData<Category[]>("/categories"),
+    budgets = useData<Budgets>("/budgets?month=" + month);
+  const [edit, setEdit] = useState<Editor | null>(null);
+  const list = budgets.data
+    ? [
+        ...(budgets.data.overall ? [budgets.data.overall] : []),
+        ...budgets.data.byCategory,
+      ]
+    : [];
+  return (
+    <>
+      <h1>Ngân sách & danh mục</h1>
+      <div className="columns">
+        <Card>
+          <div className="heading">
+            <h2>Ngân sách tháng</h2>
+            <Button onClick={() => setEdit({ kind: "budget" })}>
+              + Ngân sách
+            </Button>
+          </div>
+          <ErrorText error={budgets.error} />
+          {budgets.isLoading
+            ? "Đang tải…"
+            : !list.length && <Empty>Chưa đặt ngân sách tháng này.</Empty>}
+          {list.map((b) => (
+            <div className="row" key={b.id}>
+              <BudgetMeter budget={b} />
+              <Button onClick={() => setEdit({ kind: "budget", item: b })}>
+                Sửa
+              </Button>
+            </div>
+          ))}
+        </Card>
+        <Card>
+          <div className="heading">
+            <h2>Danh mục chi tiêu</h2>
+            <Button onClick={() => setEdit({ kind: "category" })}>
+              + Danh mục
+            </Button>
+          </div>
+          <ErrorText error={cats.error} />
+          {cats.data?.map((c) => (
+            <div className="row" key={c.id}>
+              <CategoryIcon category={c} />
+              <strong>{c.name}</strong>
+              <Button onClick={() => setEdit({ kind: "category", item: c })}>
+                Sửa
+              </Button>
+            </div>
+          ))}
+        </Card>
+      </div>
+      {edit && (
+        <EditorForm
+          edit={edit}
+          month={month}
+          categories={cats.data || []}
+          close={() => setEdit(null)}
+        />
+      )}
+    </>
+  );
+}
+function EditorForm({
+  edit,
+  month,
+  categories,
+  close,
+}: {
+  edit: Editor;
+  month: string;
+  categories: Category[];
+  close: () => void;
+}) {
+  const budget = edit.kind === "budget" ? edit.item : undefined,
+    category = edit.kind === "category" ? edit.item : undefined;
+  const path = edit.kind === "budget" ? "/budgets" : "/categories";
+  const save = useWrite(async (data: FormData) => {
+    const values = Object.fromEntries(data);
+    const body =
+      edit.kind === "category"
+        ? values
+        : {
+            amountLimit: Number(values.amountLimit),
+            warnThreshold: Number(values.warnThreshold),
+            ...(!budget && { month, categoryId: values.categoryId || null }),
+          };
+    return edit.item
+      ? apiClient.patch(path + "/" + edit.item.id, body)
+      : apiClient.post(path, body);
+  }, close);
+  const remove = useWrite(
+    () => apiClient.delete(path + "/" + edit.item!.id),
+    close,
+  );
+  const busy = save.isPending || remove.isPending;
+  return (
+    <AdaptiveDialog
+      title={
+        (edit.item ? "Sửa " : "Thêm ") +
+        (edit.kind === "budget" ? "ngân sách" : "danh mục")
+      }
+      onClose={() => {
+        if (!busy) close();
+      }}
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          save.mutate(new FormData(e.currentTarget));
+        }}
+      >
+        {edit.kind === "budget" ? (
+          <>
+            <label>
+              Phạm vi
+              <select
+                name="categoryId"
+                disabled={!!budget}
+                defaultValue={budget?.categoryId || ""}
+              >
+                <option value="">Chung cả tháng</option>
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Hạn mức (đ)
+              <input
+                name="amountLimit"
+                type="number"
+                min="1"
+                step="1"
+                required
+                defaultValue={budget?.amountLimit}
+              />
+            </label>
+            <label>
+              Ngưỡng cảnh báo (%)
+              <input
+                type="number"
+                name="warnThreshold"
+                min="1"
+                max="100"
+                required
+                defaultValue={budget?.warnThreshold ?? 80}
+              />
+            </label>
+          </>
+        ) : (
+          <>
+            <label>
+              Tên danh mục
+              <input
+                name="name"
+                required
+                maxLength={60}
+                defaultValue={category?.name}
+              />
+            </label>
+            <label>
+              Biểu tượng
+              <select name="icon" defaultValue={category?.icon || "tag"}>
+                {category && !Object.hasOwn(icons, category.icon) && (
+                  <option>{category.icon}</option>
+                )}
+                {Object.keys(icons).map((k, i) => (
+                  <option key={k} value={k}>
+                    {names[i]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Màu sắc
+              <input
+                type="color"
+                name="color"
+                defaultValue={category?.color || "#228675"}
+              />
+            </label>
+          </>
+        )}
+        <ErrorText error={save.error || remove.error} />
+        <Button type="submit" className="primary" disabled={busy}>
+          Lưu thay đổi
+        </Button>
+        {edit.item && (
+          <Button
+            className="danger"
+            disabled={busy}
+            onClick={() => {
+              if (confirm("Xóa mục này?")) remove.mutate();
+            }}
+          >
+            Xóa
+          </Button>
+        )}
+      </form>
+    </AdaptiveDialog>
+  );
+}

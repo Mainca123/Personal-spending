@@ -1,0 +1,96 @@
+import { useEffect, useState } from "react";
+import { apiClient, ApiError } from "../lib/api";
+import { env } from "../lib/env";
+import { client } from "../lib/data";
+import { notify } from "../components/ui";
+import type { Transaction } from "../lib/types";
+export const pendingKey = (user: string) => "pendingTxId:" + user;
+interface Pending {
+  id: string;
+  auto: boolean;
+}
+export function rememberPending(user: string, pending: Pending) {
+  localStorage.setItem(pendingKey(user), JSON.stringify(pending));
+}
+export function checkPending() {
+  window.dispatchEvent(new Event("check-payment"));
+}
+export function useReturnFromBank(user: string) {
+  const [transaction, setTransaction] = useState<Transaction | null>(null);
+  const [error, setError] = useState("");
+  const key = pendingKey(user);
+  function finish(id: string) {
+    const raw = localStorage.getItem(key);
+    if (raw && JSON.parse(raw).id === id) localStorage.removeItem(key);
+    setTransaction(null);
+    setError("");
+    void client.invalidateQueries();
+  }
+  useEffect(() => {
+    let active = true,
+      running = false;
+    async function check() {
+      if (running || document.hidden) return;
+      running = true;
+      try {
+        const raw = localStorage.getItem(key);
+        if (!raw) {
+          setTransaction(null);
+          setError("");
+          return;
+        }
+        const pending: Pending = JSON.parse(raw);
+        const current = () => active && localStorage.getItem(key) === raw;
+        const limit = pending.auto ? env.pollAttempts : 1;
+        setError("");
+        for (let i = 0; i < limit && current() && !document.hidden; i++) {
+          const tx = await apiClient.get<Transaction>(
+            "/transactions/" + encodeURIComponent(pending.id),
+          );
+          if (!current()) return;
+          if (tx.status !== "pending") {
+            finish(tx.id);
+            notify(
+              tx.status === "cancelled"
+                ? "Giao dịch đã hủy."
+                : pending.auto
+                  ? "Giao dịch đã được SePay tự động ghi nhận!"
+                  : "Đã ghi nhận giao dịch.",
+            );
+            return;
+          }
+          if (i + 1 === limit) {
+            setTransaction(tx);
+            return;
+          }
+          await new Promise((resolve) => setTimeout(resolve, env.pollInterval));
+        }
+      } catch (e) {
+        if (active) {
+          if (e instanceof ApiError && e.status === 404) {
+            localStorage.removeItem(key);
+            setTransaction(null);
+          }
+          setError(
+            e instanceof Error ? e.message : "Chưa kiểm tra được giao dịch.",
+          );
+        }
+      } finally {
+        running = false;
+      }
+    }
+    void check();
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("focus", check);
+    window.addEventListener("check-payment", check);
+    window.addEventListener("storage", check);
+    return () => {
+      active = false;
+      document.removeEventListener("visibilitychange", check);
+      window.removeEventListener("focus", check);
+      window.removeEventListener("check-payment", check);
+      window.removeEventListener("storage", check);
+    };
+  }, [key]);
+  return { transaction, finish, error, dismiss: () => setTransaction(null) };
+}

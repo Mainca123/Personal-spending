@@ -1,0 +1,75 @@
+import {
+  type QueryClient,
+  useMutation,
+  useMutationState,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { apiClient } from "../../lib/api";
+
+export type Scope = "daily" | "monthly" | "long_term";
+export interface Goal {
+  id: string;
+  scope: Scope;
+  periodKey: string | null;
+  parentId: string | null;
+  title: string;
+  note: string | null;
+  priority: number;
+  isCompleted: boolean;
+}
+export const goalsKey = (scope: Scope, period?: string) =>
+  ["goals", scope, period ?? "all"] as const;
+
+export function refreshGoals(client: QueryClient) {
+  return client.invalidateQueries({ queryKey: ["goals"] });
+}
+
+export function useGoals(scope: Scope, period?: string) {
+  const params = new URLSearchParams({ scope });
+  if (period) params.set("periodKey", period);
+  const query = useQuery({
+    queryKey: goalsKey(scope, period),
+    queryFn: () => apiClient.get<Goal[]>("/goals?" + params),
+  });
+  // Keep server-confirmed rows in cache. A later tap takes precedence while
+  // earlier requests for the same row are being sent in order.
+  const pending = useMutationState({
+    filters: { mutationKey: ["toggle-goal", scope], status: "pending" },
+    select: (mutation) =>
+      [
+        mutation.options.mutationKey?.[2],
+        mutation.state.variables as boolean,
+      ] as const,
+  });
+  const latest = new Map(pending);
+  return {
+    ...query,
+    data: query.data?.map((row) =>
+      latest.has(row.id) ? { ...row, isCompleted: latest.get(row.id)! } : row,
+    ),
+  };
+}
+
+export function useToggle(goal: Goal) {
+  const client = useQueryClient();
+  const filter = { queryKey: ["goals", goal.scope] };
+  return useMutation({
+    mutationKey: ["toggle-goal", goal.scope, goal.id],
+    scope: { id: "toggle-goal-" + goal.id },
+    mutationFn: (done: boolean) =>
+      apiClient.patch<Goal>("/goals/" + goal.id + "/toggle", {
+        isCompleted: done,
+      }),
+    onMutate: () => client.cancelQueries(filter),
+    onSuccess: (confirmed) => {
+      client.setQueriesData<Goal[]>(filter, (rows) =>
+        rows?.map((g) => (g.id === goal.id ? confirmed : g)),
+      );
+    },
+    onSettled: () => {
+      if (client.isMutating({ mutationKey: ["toggle-goal"] }) === 1)
+        return refreshGoals(client);
+    },
+  });
+}

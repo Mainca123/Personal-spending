@@ -1,0 +1,13 @@
+.git
+.env
+.env.*
+backend/.env
+backend/.env.*
+frontend/.env
+frontend/.env.*
+**/node_modules
+**/dist
+docs
+tasks
+tests
+*.log
