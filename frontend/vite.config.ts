@@ -3,7 +3,9 @@ import react from "@vitejs/plugin-react";
 import tailwind from "@tailwindcss/vite";
 export default defineConfig(({ mode }) => {
   const localDefaults = loadEnv("example", ".");
-  const settings = loadEnv(mode, ".");
+  const rootSettings = loadEnv(mode, "..");
+  const localSettings = loadEnv(mode, ".");
+  const settings = { ...rootSettings, ...localSettings };
   const defaults =
     mode === "development"
       ? Object.fromEntries(
@@ -15,5 +17,5 @@ export default defineConfig(({ mode }) => {
             ]),
         )
       : {};
-  return { plugins: [react(), tailwind()], define: defaults };
+  return { envDir: "..", plugins: [react(), tailwind()], define: defaults };
 });

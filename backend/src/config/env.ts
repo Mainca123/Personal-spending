@@ -1,5 +1,10 @@
-import "dotenv/config";
+import { resolve } from "node:path";
+import dotenv from "dotenv";
 import { z } from "zod";
+
+// Đọc ưu tiên từ file .env ở thư mục gốc (dùng chung cho cả BE, FE, Docker), fallback về backend/.env
+dotenv.config({ path: resolve(process.cwd(), "../.env") });
+dotenv.config();
 
 const positive = z.coerce.number().int().positive();
 const flag = z.enum(["true", "false"]).transform((v) => v === "true");
