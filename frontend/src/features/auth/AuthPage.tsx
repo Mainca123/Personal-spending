@@ -69,10 +69,7 @@ export default function AuthPage({
             const schema = z.object({
               email: register
                 ? z.email("Vui lòng nhập email hợp lệ.")
-                : z.union(
-                    [z.email(), z.literal("admin")],
-                    "Vui lòng nhập email hoặc admin.",
-                  ),
+                : z.string().trim().min(1, "Vui lòng nhập email hoặc tên đăng nhập."),
               password: z
                 .string()
                 .min(
@@ -106,7 +103,7 @@ export default function AuthPage({
             </label>
           )}
           <label>
-            {register ? "Email" : "Email hoặc admin"}
+            {register ? "Email" : "Email hoặc tên đăng nhập"}
             <input
               type={register ? "email" : "text"}
               name="email"
@@ -114,7 +111,7 @@ export default function AuthPage({
               autoCapitalize="none"
               spellCheck={false}
               placeholder={
-                register ? "ban@example.com" : "ban@example.com hoặc admin"
+                register ? "ban@example.com" : "Nhập email hoặc tên đăng nhập"
               }
               required
             />
