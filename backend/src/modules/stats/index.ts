@@ -30,7 +30,7 @@ const overview = memo(async (user, period) => {
       WHERE t.user_id=${user} AND status='confirmed' AND direction='out'
       AND transaction_date >= (${start}::timestamp AT TIME ZONE ${tz})
       AND transaction_date < ((${start}::date+interval '1 month') AT TIME ZONE ${tz})
-      GROUP BY t.category_id,c.id ORDER BY total DESC`),
+      GROUP BY t.category_id,c.id,c.name,c.color,c.icon ORDER BY total DESC`),
     db.execute<{ date: string; total: string }>(sql`
       WITH daily AS (SELECT (transaction_date AT TIME ZONE ${tz})::date AS spending_date,sum(amount) total
         FROM transactions WHERE user_id=${user} AND status='confirmed' AND direction='out'
