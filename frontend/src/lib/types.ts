@@ -35,6 +35,7 @@ export interface Budget {
   categoryId: string | null;
   categoryName?: string;
   amountLimit: number;
+  autoRenew: boolean;
   spentAmount: number;
   remainingAmount: number;
   percentUsed: number;
@@ -44,6 +45,28 @@ export interface Budget {
 export interface Budgets {
   overall: Budget | null;
   byCategory: Budget[];
+}
+export interface SavingsTarget {
+  id: string;
+  month: string;
+  minAmount: number;
+  autoRenew: boolean;
+}
+export interface SavingsEntry {
+  id: string;
+  month: string;
+  amount: number;
+  note: string;
+  savedAt: string;
+}
+export interface SavingsSummary {
+  month: string;
+  target: SavingsTarget | null;
+  savedAmount: number;
+  remainingAmount: number;
+  percentAchieved: number;
+  isAchieved: boolean;
+  entries: SavingsEntry[];
 }
 export interface Transaction {
   id: string;

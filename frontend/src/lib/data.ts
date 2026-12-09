@@ -2,7 +2,7 @@ import { useMutation, useQuery, QueryClient } from "@tanstack/react-query";
 import { create } from "zustand";
 import { apiClient, useAuth } from "./api";
 import { dateKey, monthKey } from "./format";
-import type { Reflection } from "./types";
+import type { Reflection, SavingsSummary } from "./types";
 export const client = new QueryClient({
   defaultOptions: { queries: { staleTime: 30000, retry: false } },
 });
@@ -38,7 +38,10 @@ export function dataKey(path: string, userId: string | undefined) {
   const resource = path.slice(1).split(/[/?]/, 1)[0];
   return [resource, userId, path];
 }
-const financeResources = ["transactions", "stats", "budgets", "categories"];
+export function useSavings(month: string) {
+  return useData<SavingsSummary>("/savings?month=" + month);
+}
+const financeResources = ["transactions", "stats", "budgets", "categories", "savings"];
 export async function refreshResources(resources = financeResources) {
   await Promise.all(
     resources.map(async (resource) => {

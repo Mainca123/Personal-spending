@@ -10,10 +10,11 @@ import {
   Tags,
   PiggyBank,
 } from "lucide-react";
-import { Card, Empty, ErrorText } from "../../components/ui";
+import { Card, Empty, ErrorText, ProgressBar } from "../../components/ui";
 import {
   useData,
   usePeriod,
+  useSavings,
   useGoalSummary,
   useTodayReflection,
 } from "../../lib/data";
@@ -36,6 +37,7 @@ export default function DashboardPage() {
     stats = useData<Overview>("/stats/overview?month=" + month);
   const goals = useGoalSummary(month),
     reflection = useTodayReflection();
+  const savings = useSavings(month);
   const recent = useData<Transaction[]>(
     "/transactions?month=" + month + "&direction=out&limit=5",
   );
@@ -146,6 +148,30 @@ export default function DashboardPage() {
           ) : (
             <Empty>Chưa đặt ngân sách tháng này.</Empty>
           )}
+          <div className="meter border-t border-[var(--edge)]">
+            <div className="heading">
+              <strong>Tiết kiệm tối thiểu</strong>
+              <Link to="/budgets">
+                {savings.data && !savings.data.target ? "Đặt mục tiêu" : "Xem tiết kiệm"}
+              </Link>
+            </div>
+            <ErrorText error={savings.error} />
+            {savings.isLoading && <small>Đang tải tiết kiệm…</small>}
+            {savings.data && (
+              <>
+                <span>
+                  {money(savings.data.savedAmount)} /{" "}
+                  {savings.data.target ? money(savings.data.target.minAmount) : "Chưa đặt mục tiêu"}
+                </span>
+                {savings.data.target && (
+                  <ProgressBar
+                    value={savings.data.percentAchieved}
+                    className={savings.data.isAchieved ? "safe" : "warning"}
+                  />
+                )}
+              </>
+            )}
+          </div>
         </Card>
       </div>
       <div className="columns">

@@ -5,7 +5,10 @@ export function BudgetMeter({ budget: b }: { budget: Budget }) {
   return (
     <div className="meter">
       <div className="heading">
-        <strong>{b.categoryName || "Ngân sách chung"}</strong>
+        <div className="chips">
+          <strong>{b.categoryName || "Ngân sách chung"}</strong>
+          {b.autoRenew && <Badge>Tự gia hạn</Badge>}
+        </div>
         <Badge className={b.alertLevel}>
           {b.alertLevel === "safe"
             ? "An toàn"

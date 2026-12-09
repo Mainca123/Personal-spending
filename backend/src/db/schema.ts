@@ -14,6 +14,7 @@ import {
   unique,
   index,
   uniqueIndex,
+  primaryKey,
   check,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
@@ -173,6 +174,7 @@ export const budgets = pgTable(
     }),
     amountLimit: bigint("amount_limit", { mode: "number" }).notNull(),
     warnThreshold: smallint("warn_threshold").notNull().default(80),
+    autoRenew: boolean("auto_renew").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -193,6 +195,49 @@ export const budgets = pgTable(
       .on(t.userId, t.month, t.categoryId)
       .where(sql`category_id IS NOT NULL`),
     index("idx_budgets_user_month").on(t.userId, t.month),
+  ],
+);
+
+export const budgetMonths = pgTable(
+  "budget_months",
+  {
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    month: char("month", { length: 7 }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.month] })],
+);
+
+export const savingsTargets = pgTable(
+  "savings_targets",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    month: char("month", { length: 7 }).notNull(),
+    minAmount: bigint("min_amount", { mode: "number" }).notNull(),
+    autoRenew: boolean("auto_renew").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique().on(t.userId, t.month),
+    check("savings_targets_min_amount_check", sql`${t.minAmount} > 0`),
+  ],
+);
+
+export const savingsEntries = pgTable(
+  "savings_entries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    month: char("month", { length: 7 }).notNull(),
+    amount: bigint("amount", { mode: "number" }).notNull(),
+    note: varchar("note", { length: 300 }).notNull().default(""),
+    savedAt: timestamp("saved_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check("savings_entries_amount_check", sql`${t.amount} > 0`),
+    index("idx_savings_entries_user_month").on(t.userId, t.month, t.savedAt.desc()),
   ],
 );
 

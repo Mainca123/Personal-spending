@@ -21,6 +21,7 @@ import { apiClient } from "../../lib/api";
 import { useData, usePeriod, useWrite } from "../../lib/data";
 import type { Budget, Budgets, Category } from "../../lib/types";
 import { BudgetMeter } from "./BudgetMeter";
+import { SavingsCard } from "./SavingsCard";
 import { CurrencyInput } from "../../components/ui/CurrencyInput";
 import { useDeviceType } from "../../hooks/useDeviceType";
 const icons = {
@@ -92,26 +93,29 @@ export default function BudgetsPage() {
       )}
       <div className="columns">
         {showBudgets && (
-          <Card>
-            <div className="heading">
-              <h2>Ngân sách tháng</h2>
-              <Button onClick={() => setEdit({ kind: "budget" })}>
-                + Ngân sách
-              </Button>
-            </div>
-            <ErrorText error={budgets.error} />
-            {budgets.isLoading
-              ? "Đang tải…"
-              : !list.length && <Empty>Chưa đặt ngân sách tháng này.</Empty>}
-            {list.map((b) => (
-              <div className="row" key={b.id}>
-                <BudgetMeter budget={b} />
-                <Button onClick={() => setEdit({ kind: "budget", item: b })}>
-                  Sửa
+          <div className="grid min-w-0 gap-4">
+            <Card>
+              <div className="heading">
+                <h2>Ngân sách tháng</h2>
+                <Button onClick={() => setEdit({ kind: "budget" })}>
+                  + Ngân sách
                 </Button>
               </div>
-            ))}
-          </Card>
+              <ErrorText error={budgets.error} />
+              {budgets.isLoading
+                ? "Đang tải…"
+                : !list.length && <Empty>Chưa đặt ngân sách tháng này.</Empty>}
+              {list.map((b) => (
+                <div className="row" key={b.id}>
+                  <BudgetMeter budget={b} />
+                  <Button onClick={() => setEdit({ kind: "budget", item: b })}>
+                    Sửa
+                  </Button>
+                </div>
+              ))}
+            </Card>
+            <SavingsCard key={month} month={month} />
+          </div>
         )}
         {showCategories && (
           <Card>
@@ -167,6 +171,7 @@ function EditorForm({
         ? values
         : {
             amountLimit: Number(limit),
+            autoRenew: Boolean(values.autoRenew),
             warnThreshold: Number(values.warnThreshold),
             ...(!budget && { month, categoryId: values.categoryId || null }),
           };
@@ -227,6 +232,14 @@ function EditorForm({
                 required
                 defaultValue={budget?.warnThreshold ?? 80}
               />
+            </label>
+            <label className="check">
+              <input
+                type="checkbox"
+                name="autoRenew"
+                defaultChecked={budget ? budget.autoRenew : true}
+              />
+              Tự gia hạn hàng tháng
             </label>
           </>
         ) : (

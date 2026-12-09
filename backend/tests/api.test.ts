@@ -953,3 +953,118 @@ it("refreshes warmed stats, budgets and expense lists immediately after committe
   expect((await stats(month)).totalSpent).toBe(250);
   expect((await stats(nextMonth)).previousMonthSpent).toBe(250);
 });
+
+it("renews only eligible budgets and keeps explicitly managed months intact", async () => {
+  const month = "2031-12";
+  const january = "/budgets?month=2032-01";
+  const overall = await data("POST", "/budgets", {
+    month, categoryId: null, amountLimit: 5000, warnThreshold: 65,
+  });
+  expect(overall.autoRenew).toBe(true);
+  const excluded = await data("POST", "/budgets", {
+    month, categoryId: category, amountLimit: 900, autoRenew: false,
+  });
+  expect(excluded.autoRenew).toBe(false);
+  const [, second] = await data("GET", "/categories");
+  await data("POST", "/budgets", {
+    month, categoryId: second.id, amountLimit: 700, warnThreshold: 55,
+  });
+  const overview = await data("GET", "/stats/overview?month=2032-01");
+  expect(overview.overallBudget).toMatchObject({
+    month: "2032-01", categoryId: null, amountLimit: 5000, warnThreshold: 65, autoRenew: true,
+  });
+  expect(overview.overallBudget.id).not.toBe(overall.id);
+  expect(overview.categoryBudgets).toEqual([expect.objectContaining({
+    categoryId: second.id, amountLimit: 700, warnThreshold: 55, autoRenew: true,
+  })]);
+  expect(await data("GET", january)).toMatchObject({
+    overall: overview.overallBudget, byCategory: overview.categoryBudgets,
+  });
+  await data("PATCH", "/budgets/" + overview.overallBudget.id, { autoRenew: false });
+  const march = await data("GET", "/budgets?month=2032-03");
+  expect(march.overall).toBeNull();
+  expect(march.byCategory).toHaveLength(1);
+  expect(march.byCategory[0].categoryId).toBe(second.id);
+
+  const manual = await data("POST", "/budgets", {
+    month: "2032-02", categoryId: null, amountLimit: 123,
+  });
+  const february = "/budgets?month=2032-02";
+  expect(await data("GET", february)).toMatchObject({ overall: manual, byCategory: [] });
+  await data("DELETE", "/budgets/" + manual.id);
+  expect(await data("GET", february)).toMatchObject({ overall: null, byCategory: [] });
+  await data("DELETE", "/budgets/" + overview.categoryBudgets[0].id);
+  await data("DELETE", "/budgets/" + overview.overallBudget.id);
+  expect(await data("GET", january)).toMatchObject({ overall: null, byCategory: [] });
+  expect(await data("GET", january, undefined, other)).toMatchObject({ overall: null, byCategory: [] });
+});
+
+it("upserts and renews savings targets, tracks progress, and isolates users' savings", async () => {
+  const december = "2033-12", month = "2034-01";
+  const summary = "/savings?month=" + month;
+  const targetPath = "/savings/target";
+  const entryPath = "/savings/entries";
+  const first = await data("PUT", targetPath, { month: december, minAmount: 200, autoRenew: false });
+  expect((await data("GET", summary)).target).toBeNull();
+  const updated = await data("PUT", targetPath, { month: december, minAmount: 300 });
+  expect(updated.target).toMatchObject({ id: first.target.id, minAmount: 300, autoRenew: true });
+  await data("POST", entryPath, { month: december, amount: 50 });
+  const renewed = await data("GET", summary);
+  expect(renewed).toMatchObject({
+    month, target: { month, minAmount: 300, autoRenew: true }, savedAmount: 0,
+    remainingAmount: 300, percentAchieved: 0, isAchieved: false, entries: [],
+  });
+  expect(renewed.target.id).not.toBe(first.target.id);
+  const later = await data("POST", entryPath, {
+    month, amount: 100, note: "Deposit", savedAt: month + "-07T09:00:00+07:00",
+  });
+  expect(await data("GET", summary)).toMatchObject({
+    savedAmount: 100, remainingAmount: 200, percentAchieved: 33.33, isAchieved: false,
+  });
+  const earlier = await data("POST", entryPath, {
+    month, amount: 200, savedAt: month + "-01T00:00:00Z",
+  });
+  expect(earlier.note).toBe("");
+  expect(await data("GET", summary)).toMatchObject({
+    target: { id: renewed.target.id }, entries: [later, earlier], savedAmount: 300,
+    remainingAmount: 0, percentAchieved: 100, isAchieved: true,
+  });
+  expect(await data("PUT", targetPath, { month, minAmount: 240 })).toMatchObject({
+    target: { id: renewed.target.id }, remainingAmount: 0, percentAchieved: 125, isAchieved: true,
+  });
+  expect(await data("GET", summary, undefined, other)).toMatchObject({
+    target: null, entries: [], savedAmount: 0, remainingAmount: 0, percentAchieved: 0, isAchieved: false,
+  });
+  expect((await call("DELETE", entryPath + "/" + later.id, undefined, other)).statusCode).toBe(404);
+  await data("PUT", targetPath, { month, minAmount: 1 }, other);
+  expect(await data("DELETE", targetPath + "?month=" + month, undefined, other)).toEqual({ deleted: true });
+  expect((await data("GET", summary)).target.minAmount).toBe(240);
+  expect(await data("DELETE", entryPath + "/" + later.id)).toEqual({ deleted: true });
+  expect(await data("GET", summary)).toMatchObject({
+    entries: [earlier], savedAmount: 200, remainingAmount: 40, percentAchieved: 83.33, isAchieved: false,
+  });
+  await data("DELETE", targetPath + "?month=" + month);
+  expect(await data("GET", summary)).toMatchObject({
+    target: { minAmount: 300 }, savedAmount: 200, remainingAmount: 100,
+  });
+  await data("DELETE", targetPath + "?month=" + december);
+  expect(await data("GET", "/savings?month=" + december)).toMatchObject({
+    target: null, savedAmount: 50, remainingAmount: 0, percentAchieved: 0, isAchieved: false,
+  });
+});
+
+it("requires authentication and validates savings amounts, dates, notes, and deletion months", async () => {
+  const month = "2035-01";
+  expect((await call("GET", "/savings?month=" + month, undefined, "")).statusCode).toBe(401);
+  for (const invalid of [
+    { month: "2035-13", amount: 1 },
+    { month, amount: 0 },
+    { month, amount: 1.5 },
+    { month, amount: 1, note: "a".repeat(301) },
+    { month, amount: 1, savedAt: "yesterday" },
+  ]) {
+    expect((await call("POST", "/savings/entries", invalid)).statusCode).toBe(400);
+  }
+  expect((await call("PUT", "/savings/target", { month, minAmount: 0 })).statusCode).toBe(400);
+  expect((await call("DELETE", "/savings/target")).statusCode).toBe(400);
+});
