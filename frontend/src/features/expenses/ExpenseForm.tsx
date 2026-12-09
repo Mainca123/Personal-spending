@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { AdaptiveDialog, Button, ErrorText } from "../../components/ui";
 import { CurrencyInput } from "../../components/ui/CurrencyInput";
+import { TimeWheelPicker } from "../../components/ui/TimeWheelPicker";
 import { transactionResources, useData, useWrite } from "../../lib/data";
 import { apiClient, useAuth } from "../../lib/api";
 import { updateExpenseLists } from "./cache";
@@ -11,9 +12,6 @@ import {
   type Account,
   type Transaction,
 } from "../../lib/types";
-const hours24 = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, "0"));
-const minutes60 = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, "0"));
-
 export function ExpenseForm({
   item,
   close,
@@ -28,10 +26,10 @@ export function ExpenseForm({
   const initialLocal = inputDate(item ? new Date(item.transactionDate) : new Date());
   const [initialDate, initialTime] = initialLocal.split("T");
   const [initialHour, initialMinute] = initialTime.split(":");
+  const [hour, setHour] = useState(initialHour);
+  const [minute, setMinute] = useState(initialMinute);
   const save = useWrite((f: FormData) => {
     const datePart = String(f.get("datePart"));
-    const hour = String(f.get("hour")).padStart(2, "0");
-    const minute = String(f.get("minute")).padStart(2, "0");
     const body = {
       amount: Number(amount),
       direction: "out" as const,
@@ -101,43 +99,26 @@ export function ExpenseForm({
             maxLength={500}
           />
         </label>
-        <label>
-          Ngày giờ (24h)
-          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        <div className="field-group">
+          <span className="field-label">Ngày giờ (24h)</span>
+          <div className="tw-row">
             <input
               name="datePart"
               type="date"
               required
               defaultValue={initialDate}
-              style={{ flex: 1, minWidth: 0 }}
+              className="tw-date"
             />
-            <select
-              name="hour"
-              aria-label="Giờ (24h)"
-              defaultValue={initialHour}
-              style={{ width: 72, flex: "none" }}
-            >
-              {hours24.map((h) => (
-                <option key={h} value={h}>
-                  {h}
-                </option>
-              ))}
-            </select>
-            <span aria-hidden="true" style={{ fontWeight: 600 }}>:</span>
-            <select
-              name="minute"
-              aria-label="Phút"
-              defaultValue={initialMinute}
-              style={{ width: 72, flex: "none" }}
-            >
-              {minutes60.map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-            </select>
+            <TimeWheelPicker
+              hour={hour}
+              minute={minute}
+              onChange={(h, m) => {
+                setHour(h);
+                setMinute(m);
+              }}
+            />
           </div>
-        </label>
+        </div>
         <ErrorText
           error={save.error || remove.error || cats.error || banks.error}
         />
