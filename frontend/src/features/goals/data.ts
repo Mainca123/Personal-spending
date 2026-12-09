@@ -1,11 +1,11 @@
 import {
-  type QueryClient,
   useMutation,
   useMutationState,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
 import { apiClient } from "../../lib/api";
+import { refreshResources } from "../../lib/data";
 
 export type Scope = "daily" | "monthly" | "long_term";
 export interface Goal {
@@ -20,10 +20,6 @@ export interface Goal {
 }
 export const goalsKey = (scope: Scope, period?: string) =>
   ["goals", scope, period ?? "all"] as const;
-
-export function refreshGoals(client: QueryClient) {
-  return client.invalidateQueries({ queryKey: ["goals"] });
-}
 
 export function useGoals(scope: Scope, period?: string) {
   const params = new URLSearchParams({ scope });
@@ -69,7 +65,7 @@ export function useToggle(goal: Goal) {
     },
     onSettled: () => {
       if (client.isMutating({ mutationKey: ["toggle-goal"] }) === 1)
-        return refreshGoals(client);
+        void refreshResources(["goals"]);
     },
   });
 }

@@ -3,6 +3,15 @@ import type { Budget } from "../../lib/types";
 import { money } from "../../lib/format";
 export function BudgetMeter({ budget: b }: { budget: Budget }) {
   const minimum = b.budgetType === "min";
+  // A write may return the saved limit before the monthly totals arrive.
+  if (b.percentUsed == null) {
+    return (
+      <div className="meter">
+        <strong>{b.categoryName || "Ngân sách chung"}</strong>
+        <small>{minimum ? "Tối thiểu " : "Hạn mức "}{money(b.amountLimit)}</small>
+      </div>
+    );
+  }
   const reached = b.percentUsed >= 100;
   const level = minimum ? (reached ? "safe" : "warning") : b.alertLevel;
   let status;

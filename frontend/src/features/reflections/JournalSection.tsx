@@ -6,7 +6,9 @@ import {
 } from "@tanstack/react-query";
 import { Leaf, Pencil, Sprout, Trash2 } from "lucide-react";
 import { apiClient } from "../../lib/api";
+import { upsertById } from "../../lib/data";
 import {
+  historyKey,
   journalKey,
   type Item,
   type Journal,
@@ -48,21 +50,20 @@ export function JournalSection({ day, type }: { day: Journal; type: Kind }) {
   }
   const save = useMutation({
     mutationKey,
-    mutationFn: async (change: Change) => {
+    mutationFn: (change: Change) => {
       const body = {
         content: change.content,
         improvementPlan: change.improvementPlan,
       };
       if (change.action === "add")
-        return await apiClient.post<Reward>("/reflections", {
+        return apiClient.post<Reward>("/reflections", {
           logDate: day.date,
           type,
           ...body,
         });
       if (change.action === "edit")
-        await apiClient.patch("/reflections/" + change.id, body);
-      else await apiClient.delete("/reflections/" + change.id);
-      return null;
+        return apiClient.patch<Partial<Reward>>("/reflections/" + change.id, body);
+      return apiClient.delete<Partial<Reward> | null>("/reflections/" + change.id);
     },
     onMutate: async (change) => {
       setMessage("");
@@ -89,6 +90,8 @@ export function JournalSection({ day, type }: { day: Journal; type: Kind }) {
               [type]: current[type].filter((row) => row.id !== temp),
             },
         );
+      // A rejected or interrupted write can leave the server ahead of this day.
+      void client.invalidateQueries({ queryKey: key, refetchType: "active" });
       const failure = error as {
         status?: number;
         code?: string;
@@ -108,22 +111,27 @@ export function JournalSection({ day, type }: { day: Journal; type: Kind }) {
       );
     },
     onSuccess: (reward, change, temp) => {
-      if (reward) {
-        client.setQueryData<Journal>(key, (current) => {
-          if (!current) return current;
-          const next = {
-            ...current,
-            [type]: current[type].map((row) =>
-              row.id === temp ? reward.item : row,
-            ),
-            stats: reward.stats,
-          };
-          return {
-            ...next,
-            isGoodQualified: next.good.length > 0,
-            isDayComplete: next.good.length > 0 && next.bad.length > 0,
-          };
-        });
+      void client.cancelQueries({ queryKey: key, fetchStatus: "fetching" });
+      client.setQueryData<Journal>(key, (current) => {
+        if (!current) return current;
+        let rows = current[type].filter((row) => row.id !== temp);
+        if (change.action === "delete") {
+          rows = rows.filter((row) => row.id !== change.id);
+        } else if (reward?.item) {
+          rows = upsertById(rows, reward.item);
+        } else if (change.action === "edit") {
+          rows = rows.map((row) => row.id === change.id
+            ? { ...row, content: change.content, improvementPlan: change.improvementPlan }
+            : row);
+        }
+        const next = { ...current, [type]: rows, stats: reward?.stats ?? current.stats };
+        return {
+          ...next,
+          isGoodQualified: next.good.length > 0,
+          isDayComplete: next.good.length > 0 && next.bad.length > 0,
+        };
+      });
+      if (change.action === "add" && reward?.stats) {
         setMessage(
           "Đã ghi nhật ký" +
             (reward.pointsEarned ? " · +" + reward.pointsEarned + "đ" : "") +
@@ -137,8 +145,20 @@ export function JournalSection({ day, type }: { day: Journal; type: Kind }) {
         );
       }
       if (change.action !== "delete" || editing?.id === change.id) reset();
+      // Streaks and points are shared by all days. Re-read other days when
+      // opened, and reconcile this day too if a response omitted its stats.
+      void client.invalidateQueries({
+        queryKey: ["reflections", "day"],
+        predicate: (query) => query.queryKey[2] !== day.date || !reward?.stats,
+        refetchType: "active",
+      });
     },
-    onSettled: () => client.invalidateQueries({ queryKey: ["reflections"] }),
+    onSettled: () => {
+      void client.invalidateQueries({
+        queryKey: historyKey(day.date.slice(0, 7)),
+        refetchType: "active",
+      });
+    },
   });
   const locked = busy || (full && !editing);
   const Icon = good ? Leaf : Sprout;

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { LogOut } from "lucide-react";
 import {
   AdaptiveDialog,
@@ -10,7 +10,7 @@ import {
   notify,
 } from "../../components/ui";
 import { PasswordInput } from "../../components/ui/PasswordInput";
-import { apiClient, logout } from "../../lib/api";
+import { apiClient, logout, type Envelope } from "../../lib/api";
 import type { User } from "../../lib/types";
 
 interface AdminUser extends User {
@@ -21,6 +21,16 @@ interface AdminUser extends User {
 
 const pageSize = 15;
 const usersKey = ["admin", "users"] as const;
+
+function updateUser(client: QueryClient, id: string, changes: Partial<AdminUser>) {
+  client.setQueriesData<Envelope<AdminUser[]>>({ queryKey: usersKey }, (page) =>
+    page && {
+      ...page,
+      data: page.data.map((user) => user.id === id ? { ...user, ...changes } : user),
+    },
+  );
+  void client.invalidateQueries({ queryKey: usersKey, refetchType: "active" });
+}
 
 export default function AdminPage() {
   const [search, setSearch] = useState("");
@@ -46,9 +56,9 @@ export default function AdminPage() {
       apiClient.patch("/admin/users/" + encodeURIComponent(user.id) + "/lock", {
         isLocked: !user.isLocked,
       }),
-    onSuccess: async (_, user) => {
+    onSuccess: (_, user) => {
+      updateUser(queryClient, user.id, { isLocked: !user.isLocked });
       notify((user.isLocked ? "Đã mở khóa " : "Đã khóa ") + user.email + ".");
-      await queryClient.invalidateQueries({ queryKey: usersKey });
     },
     onError: (error) => notify(error.message),
   });
@@ -194,10 +204,10 @@ function ResetPassword({
           newPassword: password,
         },
       ),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: usersKey });
-      notify("Đã cấp mật khẩu mới cho " + target.email + ".");
+    onSuccess: () => {
       close();
+      updateUser(queryClient, target.id, { pendingReset: false });
+      notify("Đã cấp mật khẩu mới cho " + target.email + ".");
     },
   });
   function updatePassword(value: string) {

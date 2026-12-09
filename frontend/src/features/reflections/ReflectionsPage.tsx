@@ -4,7 +4,7 @@ import { Award, Flame, Star } from "lucide-react";
 import { apiClient } from "../../lib/api";
 import { dateKey, PeriodPicker } from "../goals/period";
 import { JournalSection } from "./JournalSection";
-import { useJournal, type HistoryDay } from "./data";
+import { historyKey, useJournal, type HistoryDay } from "./data";
 
 function Calendar({
   selected,
@@ -15,7 +15,7 @@ function Calendar({
 }) {
   const month = selected.slice(0, 7);
   const history = useQuery({
-    queryKey: ["reflections", "history", month],
+    queryKey: historyKey(month),
     queryFn: () =>
       apiClient.get<HistoryDay[]>("/reflections/history?month=" + month),
   });

@@ -5,8 +5,10 @@ import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 import { db, type Tx } from "../../config/db.js";
 import { env } from "../../config/env.js";
+import { invalidateUser } from "../../config/cache.js";
 import {
   users,
+  publicUser,
   passwordResetRequests,
   refreshTokens,
 } from "../../db/schema.js";
@@ -32,13 +34,6 @@ const credentials = {
     .max(255)
     .transform((v) => v.toLowerCase()),
   password: z.string().min(1).max(256),
-};
-export const publicUser = {
-  id: users.id,
-  email: users.email,
-  fullName: users.fullName,
-  timezone: users.timezone,
-  role: users.role,
 };
 const hash = (value: string) =>
   createHash("sha256").update(value).digest("hex");
@@ -223,6 +218,7 @@ export function authRoutes(app: FastifyInstance, verifyGoogleIdToken = createGoo
           token ? hash(token) : undefined,
         );
       });
+      invalidateUser(userId);
       return ok({ ok: true });
     },
   );

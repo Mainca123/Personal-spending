@@ -30,6 +30,8 @@ export interface HistoryDay {
 }
 export const journalKey = (date: string) =>
   ["reflections", "day", date] as const;
+export const historyKey = (month: string) =>
+  ["reflections", "history", month] as const;
 export function useJournal(date: string) {
   return useQuery({
     queryKey: journalKey(date),

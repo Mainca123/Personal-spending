@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { AdaptiveDialog, Button, ErrorText } from "../../components/ui";
 import { CurrencyInput } from "../../components/ui/CurrencyInput";
-import { useData, useWrite } from "../../lib/data";
-import { apiClient } from "../../lib/api";
+import { transactionResources, useData, useWrite } from "../../lib/data";
+import { apiClient, useAuth } from "../../lib/api";
+import { updateExpenseLists } from "./cache";
 import { inputDate } from "../../lib/format";
 import {
   accountLabel,
@@ -20,6 +21,7 @@ export function ExpenseForm({
   const cats = useData<Category[]>("/categories"),
     banks = useData<Account[]>("/banks/accounts");
   const [amount, setAmount] = useState(item ? String(item.amount) : "");
+  const user = useAuth((s) => s.session?.user.id);
   const save = useWrite((f: FormData) => {
     const body = {
       amount: Number(amount),
@@ -30,12 +32,16 @@ export function ExpenseForm({
       transactionDate: new Date(String(f.get("date"))).toISOString(),
     };
     return item
-      ? apiClient.patch("/transactions/" + item.id, body)
-      : apiClient.post("/transactions", body);
-  }, close);
+      ? apiClient.patch<Transaction>("/transactions/" + item.id, body)
+      : apiClient.post<Transaction>("/transactions", body);
+  }, close, transactionResources, (saved) => {
+    if (user && saved?.id && saved.transactionDate) updateExpenseLists(user, item, saved);
+  });
   const remove = useWrite(
     () => apiClient.delete("/transactions/" + item!.id),
     close,
+    transactionResources,
+    () => { if (user && item) updateExpenseLists(user, item); },
   );
   const busy = save.isPending || remove.isPending;
   return (

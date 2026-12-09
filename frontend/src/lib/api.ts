@@ -6,7 +6,7 @@ interface Session {
   accessToken: string;
   user: User;
 }
-interface Envelope<T> {
+export interface Envelope<T> {
   data: T;
   meta?: { page: number; limit: number; total: number };
 }

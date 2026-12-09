@@ -9,7 +9,7 @@ import {
   ErrorText,
 } from "../../components/ui";
 import { apiClient } from "../../lib/api";
-import { useData, useWrite } from "../../lib/data";
+import { client, upsertById, useData, useDataKey, useWrite } from "../../lib/data";
 import type { Account, Bank } from "../../lib/types";
 export default function BanksPage() {
   const accounts = useData<Account[]>("/banks/accounts"),
@@ -72,6 +72,7 @@ function AccountForm({
 }) {
   const [code, setCode] = useState(account?.bankCode || "");
   const bank = catalog.find((b) => b.code === code);
+  const accountsKey = useDataKey("/banks/accounts");
   const save = useWrite(
     (f: FormData) => {
       const settings = {
@@ -83,16 +84,30 @@ function AccountForm({
         isDefault: f.has("default"),
       };
       return account
-        ? apiClient.patch("/banks/accounts/" + account.id, settings)
-        : apiClient.post("/banks/accounts", settings);
+        ? apiClient.patch<Account>("/banks/accounts/" + account.id, settings)
+        : apiClient.post<Account>("/banks/accounts", settings);
     },
     close,
     ["banks"],
+    (saved) => {
+      if (!saved?.id) return;
+      const linkedBank = saved.bank ?? catalog.find((b) => b.code === saved.bankCode);
+      if (!linkedBank) return;
+      client.setQueryData<Account[]>(accountsKey, (rows = []) => {
+        const accounts = saved.isDefault
+          ? rows.map((row) => row.isDefault ? { ...row, isDefault: false } : row)
+          : rows;
+        return upsertById(accounts, { ...saved, bank: linkedBank });
+      });
+    },
   );
   const remove = useWrite(
     () => apiClient.delete("/banks/accounts/" + account!.id),
     close,
-    ["banks", "transactions"],
+    ["banks"],
+    () => client.setQueryData<Account[]>(accountsKey, (rows) =>
+      rows?.filter((a) => a.id !== account!.id),
+    ),
   );
   const busy = save.isPending || remove.isPending;
   return (

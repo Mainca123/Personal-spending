@@ -6,6 +6,7 @@ import { generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import EmbeddedPostgres from "embedded-postgres";
+import postgres from "pg";
 import dotenv from "dotenv";
 import type { FastifyInstance, HTTPMethods } from "fastify";
 
@@ -822,6 +823,7 @@ it("blocks login, refresh and existing access tokens while locked, and keeps old
   const path = "/admin/users/" + user.id + "/lock";
   const setLock = (isLocked: boolean) =>
     data("PATCH", path, { isLocked }, admin.accessToken);
+  expect((await data("GET", "/auth/me", undefined, accessToken)).id).toBe(user.id);
   expect(await setLock(true)).toEqual({
     ok: true, userId: user.id, isLocked: true,
   });
@@ -845,6 +847,7 @@ it("blocks login, refresh and existing access tokens while locked, and keeps old
   expect(await setLock(false)).toEqual({
     ok: true, userId: user.id, isLocked: false,
   });
+  expect((await data("GET", "/auth/me", undefined, accessToken)).id).toBe(user.id);
   for (const session of [first, second])
     expect((await refresh(session.cookies[0].value)).statusCode).toBe(401);
   const fresh = await login(email, password);
@@ -915,6 +918,37 @@ it("applies the public auth rate limit to forgot-password requests", async () =>
   expect(google.statusCode).toBe(429);
 });
 
+it("avoids extra database round-trips on warm reads and budget writes", async () => {
+  const month = "2040-04";
+  await data("GET", "/auth/me", undefined, other);
+  const query = vi.spyOn(postgres.Client.prototype, "query");
+  try {
+    const [category] = await data("GET", "/categories", undefined, other);
+    expect(query).toHaveBeenCalledTimes(1);
+    query.mockClear();
+    await data("GET", "/banks/accounts", undefined, other);
+    expect(query).toHaveBeenCalledTimes(1);
+    query.mockClear();
+    const budget = await data("POST", "/budgets", {
+      month, categoryId: category.id, amountLimit: 500, autoRenew: false,
+    }, other);
+    expect(query).toHaveBeenCalledTimes(1);
+    query.mockClear();
+    await data("PATCH", "/budgets/" + budget.id, { amountLimit: 600 }, other);
+    expect(query).toHaveBeenCalledTimes(1);
+
+    const overview = "/stats/overview?month=" + month;
+    await data("GET", overview, undefined, other);
+    query.mockClear();
+    await data("GET", "/auth/me", undefined, other);
+    await data("GET", "/budgets?month=" + month, undefined, other);
+    await data("GET", overview, undefined, other);
+    expect(query).not.toHaveBeenCalled();
+  } finally {
+    query.mockRestore();
+  }
+});
+
 it("refreshes warmed stats, budgets and expense lists immediately after committed writes", async () => {
   const month = "2027-01",
     nextMonth = "2027-02";
@@ -944,11 +978,7 @@ it("refreshes warmed stats, budgets and expense lists immediately after committe
     await data("GET", "/transactions?direction=out&month=" + month),
   ).toEqual([expense]);
 
-  // A different writer cannot call this process's in-memory invalidator.
-  const { pool } = await import("../src/config/db.js");
-  await pool.query("UPDATE transactions SET amount=250 WHERE id=$1", [
-    expense.id,
-  ]);
+  await data("PATCH", "/transactions/" + expense.id, { amount: 250 });
   expect((await budgets()).overall.spentAmount).toBe(250);
   expect((await stats(month)).totalSpent).toBe(250);
   expect((await stats(nextMonth)).previousMonthSpent).toBe(250);

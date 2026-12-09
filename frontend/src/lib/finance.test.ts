@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { client, dataKey, refreshResources } from "./data";
+import { QueryClientProvider, QueryObserver } from "@tanstack/react-query";
+import { createElement } from "react";
+import { renderToString } from "react-dom/server";
+import { client, dataKey, refreshResources, useWrite } from "./data";
 import { currencyDigits, formatCurrencyInput } from "./format";
+import type { Transaction } from "./types";
+import { updateExpenseLists } from "../features/expenses/cache";
 
 describe("currency input", () => {
   it.each([
@@ -18,35 +23,75 @@ describe("currency input", () => {
 
 describe("finance cache", () => {
   afterEach(() => client.clear());
-  it("refetches cached pages and dashboard data across periods after a write", async () => {
-    const paths = [
-      "/transactions?month=2026-12&limit=5",
-      "/transactions?month=2026-11&page=2",
-      "/stats/overview?month=2026-12",
-      "/budgets?month=2026-12",
-      "/budgets?month=2026-11",
-      "/categories",
-    ];
-    let revision = 1;
-    const bankQuery = vi.fn(async () => []);
-    await client.fetchQuery({
-      queryKey: dataKey("/banks/accounts", "user"),
-      queryFn: bankQuery,
-    });
-    const keys = paths.map((path) => dataKey(path, "user"));
-    await Promise.all(
-      keys.map((queryKey) =>
-        client.fetchQuery({
-          queryKey,
-          queryFn: async () => revision,
-        }),
-      ),
-    );
-    revision++;
+  it("refetches active transaction resources and marks inactive periods stale", async () => {
+    const current = dataKey("/budgets?month=2026-12", "user");
+    const previous = dataKey("/budgets?month=2026-11", "user");
+    const categories = dataKey("/categories", "user");
+    const load = vi.fn(async () => 2);
+    for (const queryKey of [current, previous, categories]) {
+      await client.fetchQuery({ queryKey, queryFn: load });
+    }
+    const active = new QueryObserver(client, { queryKey: current, queryFn: load });
+    const unsubscribe = active.subscribe(() => {});
+    load.mockClear();
     await refreshResources();
-    expect(keys.map((key) => client.getQueryData(key))).toEqual(
-      paths.map(() => 2),
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(client.getQueryState(current)?.isInvalidated).toBe(false);
+    expect(client.getQueryState(previous)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(categories)?.isInvalidated).toBe(false);
+    unsubscribe();
+  });
+
+  it("closes and applies the write response while the active refetch is pending", async () => {
+    const queryKey = dataKey("/categories", "user");
+    client.setQueryData(queryKey, "before");
+    let finishRefetch!: (value: string) => void;
+    const active = new QueryObserver(client, {
+      queryKey,
+      queryFn: () => new Promise<string>((resolve) => { finishRefetch = resolve; }),
+    });
+    const unsubscribe = active.subscribe(() => {});
+    const close = vi.fn();
+    let save!: (name: string) => Promise<string>;
+    function Form() {
+      save = useWrite(async (name: string) => name, close, ["categories"], (saved) => {
+        client.setQueryData(queryKey, saved);
+      }).mutateAsync;
+      return null;
+    }
+    renderToString(createElement(QueryClientProvider, { client }, createElement(Form)));
+    await save("saved");
+    expect(close).toHaveBeenCalledOnce();
+    expect(client.getQueryData(queryKey)).toBe("saved");
+    expect(client.getQueryState(queryKey)?.fetchStatus).toBe("fetching");
+    finishRefetch("reconciled");
+    await vi.waitFor(() => expect(client.getQueryData(queryKey)).toBe("reconciled"));
+    unsubscribe();
+  });
+
+  it("applies expense writes to matching filtered pages and the dashboard list", () => {
+    const month = "/transactions?month=2026-12&direction=out";
+    const paged = [...dataKey(month + "&categoryId=food&page=1&limit=20", "user"), "paginated"];
+    const recent = dataKey(month + "&limit=5", "user");
+    const meta = { page: 1, limit: 20, total: 0 };
+    client.setQueryData(paged, { data: [], meta });
+    client.setQueryData(recent, []);
+    const observers = [paged, recent].map((queryKey) =>
+      new QueryObserver(client, { queryKey }).subscribe(() => {}),
     );
-    expect(bankQuery).toHaveBeenCalledTimes(1);
+    const lunch: Transaction = {
+      id: "1", amount: 50, description: "Lunch", categoryId: "food", bankAccountId: null,
+      transactionDate: "2026-12-01T10:00:00Z", direction: "out", status: "confirmed", source: "manual",
+    };
+    updateExpenseLists("user", undefined, lunch);
+    expect(client.getQueryData(paged)).toEqual({ data: [lunch], meta: { ...meta, total: 1 } });
+    expect(client.getQueryData(recent)).toEqual([lunch]);
+    const edited = { ...lunch, categoryId: "other" };
+    updateExpenseLists("user", lunch, edited);
+    expect(client.getQueryData(paged)).toEqual({ data: [], meta });
+    expect(client.getQueryData(recent)).toEqual([edited]);
+    updateExpenseLists("user", edited);
+    expect(client.getQueryData(recent)).toEqual([]);
+    observers.forEach((unsubscribe) => unsubscribe());
   });
 });

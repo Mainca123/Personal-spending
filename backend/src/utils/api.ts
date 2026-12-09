@@ -1,5 +1,5 @@
 import type { FastifyRequest } from "fastify";
-import { and, eq } from "drizzle-orm";
+import { and, eq, exists } from "drizzle-orm";
 import { z } from "zod";
 import type { Tx } from "../config/db.js";
 import { env } from "../config/env.js";
@@ -55,34 +55,20 @@ export async function checkLinks(
   userId: string,
   links: { categoryId?: string | null; bankAccountId?: string | null },
 ) {
-  if (links.categoryId)
-    required(
-      (
-        await tx
-          .select({ id: categories.id })
-          .from(categories)
-          .where(
-            and(
-              eq(categories.id, links.categoryId),
-              eq(categories.userId, userId),
-            ),
-          )
-          .for("key share")
-      )[0],
-    );
-  if (links.bankAccountId)
-    return required(
-      (
-        await tx
-          .select()
-          .from(userBankAccounts)
-          .where(
-            and(
-              eq(userBankAccounts.id, links.bankAccountId),
-              eq(userBankAccounts.userId, userId),
-            ),
-          )
-          .for("key share")
-      )[0],
-    );
+  const category = links.categoryId
+    ? tx.select({ id: categories.id }).from(categories)
+        .where(and(eq(categories.id, links.categoryId), eq(categories.userId, userId)))
+        .for("key share")
+    : undefined;
+  if (links.bankAccountId) {
+    const [bank] = await tx.select().from(userBankAccounts)
+      .where(and(
+        eq(userBankAccounts.id, links.bankAccountId),
+        eq(userBankAccounts.userId, userId),
+        category && exists(category),
+      ))
+      .for("key share");
+    return required(bank);
+  }
+  if (category) required((await category)[0]);
 }

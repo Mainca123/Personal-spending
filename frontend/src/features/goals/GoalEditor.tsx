@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { apiClient } from "../../lib/api";
-import { refreshGoals, type Goal, type Scope } from "./data";
+import { upsertById, useWrite } from "../../lib/data";
+import { goalsKey, type Goal, type Scope } from "./data";
 
 export function GoalEditor({
   goal,
@@ -28,8 +29,8 @@ export function GoalEditor({
     el.showModal();
     return () => el.close();
   }, []);
-  const save = useMutation({
-    mutationFn: () => {
+  const save = useWrite(
+    () => {
       const fields = {
         title: title.trim(),
         note: note.trim(),
@@ -44,11 +45,20 @@ export function GoalEditor({
             periodKey: period,
           });
     },
-    onSuccess: async () => {
-      await refreshGoals(client);
-      onClose();
+    onClose,
+    ["goals"],
+    (saved) => {
+      if (!saved?.id) return;
+      client.setQueryData<Goal[]>(goalsKey(scope, period), (rows = []) =>
+        upsertById(rows, saved),
+      );
+      if (period) {
+        client.setQueriesData<Goal[]>({ queryKey: goalsKey(scope), exact: true }, (rows) =>
+          rows && upsertById(rows, saved),
+        );
+      }
     },
-  });
+  );
   const field =
     "min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2";
   return (

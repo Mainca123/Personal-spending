@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { Pencil, Plus, Trash2 } from "lucide-react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "../../lib/api";
-import { type Goal, type Scope, useGoals, refreshGoals } from "./data";
+import { useWrite } from "../../lib/data";
+import { type Goal, type Scope, useGoals } from "./data";
 import { GoalEditor } from "./GoalEditor";
 import { GoalProgress, GoalStatus } from "./GoalStatus";
 import { dateKey, PeriodPicker } from "./period";
@@ -25,10 +26,14 @@ function GoalColumn({
   const client = useQueryClient();
   const [filter, setFilter] = useState("all");
   const [editor, setEditor] = useState<Goal | "new" | null>(null);
-  const remove = useMutation({
-    mutationFn: (id: string) => apiClient.delete("/goals/" + id),
-    onSuccess: () => refreshGoals(client),
-  });
+  const remove = useWrite(
+    (id: string) => apiClient.delete("/goals/" + id),
+    undefined,
+    ["goals"],
+    (_, id) => client.setQueriesData<Goal[]>({ queryKey: ["goals", scope] }, (rows) =>
+      rows?.filter((row) => row.id !== id),
+    ),
+  );
   const rows = query.data ?? [];
   const visible = rows.filter(
     (g) => filter === "all" || g.isCompleted === (filter === "done"),

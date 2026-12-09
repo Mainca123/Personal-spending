@@ -2,6 +2,7 @@ import { and, count, desc, eq, exists, ilike, isNull, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { db } from "../../config/db.js";
+import { invalidateUser } from "../../config/cache.js";
 import {
   passwordResetRequests as requests,
   refreshTokens,
@@ -96,6 +97,7 @@ export async function adminRoutes(app: FastifyInstance) {
             and(eq(refreshTokens.userId, userId), isNull(refreshTokens.revokedAt)),
           );
     });
+    invalidateUser(userId);
     return ok({ ok: true, userId, isLocked });
   });
   app.get("/reset-requests", async () =>
@@ -136,6 +138,7 @@ export async function adminRoutes(app: FastifyInstance) {
           and(eq(requests.userId, userId), eq(requests.status, "pending")),
         );
     });
+    invalidateUser(userId);
     return ok({ ok: true, userId });
   });
 }

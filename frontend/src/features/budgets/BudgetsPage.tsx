@@ -18,7 +18,15 @@ import {
   Empty,
 } from "../../components/ui";
 import { apiClient } from "../../lib/api";
-import { useData, usePeriod, useWrite } from "../../lib/data";
+import {
+  client,
+  transactionResources,
+  upsertById,
+  useData,
+  useDataKey,
+  usePeriod,
+  useWrite,
+} from "../../lib/data";
 import type { Budget, Budgets, Category } from "../../lib/types";
 import { BudgetMeter } from "./BudgetMeter";
 import { BudgetReminder } from "./BudgetReminder";
@@ -163,11 +171,14 @@ function EditorForm({
   const budget = edit.kind === "budget" ? edit.item : undefined,
     category = edit.kind === "category" ? edit.item : undefined;
   const path = edit.kind === "budget" ? "/budgets" : "/categories";
+  const categoriesKey = useDataKey("/categories");
+  const budgetsKey = useDataKey("/budgets?month=" + month);
+  const resources = edit.kind === "category" ? ["categories"] : ["budgets", "stats"];
   const [limit, setLimit] = useState(budget ? String(budget.amountLimit) : "");
   const [budgetType, setBudgetType] = useState<Budget["budgetType"]>(
     budget?.budgetType ?? "max",
   );
-  const save = useWrite(async (data: FormData) => {
+  const save = useWrite((data: FormData) => {
     const values = Object.fromEntries(data);
     const body =
       edit.kind === "category"
@@ -180,12 +191,38 @@ function EditorForm({
             ...(!budget && { month, categoryId: values.categoryId || null }),
           };
     return edit.item
-      ? apiClient.patch(path + "/" + edit.item.id, body)
-      : apiClient.post(path, body);
-  }, close);
+      ? apiClient.patch<Category | Budget>(path + "/" + edit.item.id, body)
+      : apiClient.post<Category | Budget>(path, body);
+  }, close, resources, (saved) => {
+    if (!saved?.id) return;
+    if ("amountLimit" in saved) {
+      const row = {
+        ...saved,
+        categoryName: saved.categoryName ?? categories.find((c) => c.id === saved.categoryId)?.name,
+      };
+      client.setQueryData<Budgets>(budgetsKey, (current = { overall: null, byCategory: [] }) =>
+        row.categoryId == null
+          ? { ...current, overall: row }
+          : { ...current, byCategory: upsertById(current.byCategory, row) },
+      );
+    } else {
+      client.setQueryData<Category[]>(categoriesKey, (rows = []) => upsertById(rows, saved));
+    }
+  });
   const remove = useWrite(
     () => apiClient.delete(path + "/" + edit.item!.id),
     close,
+    edit.kind === "category" ? ["categories", ...transactionResources] : resources,
+    () => {
+      if (category) {
+        client.setQueryData<Category[]>(categoriesKey, (rows) => rows?.filter((c) => c.id !== category.id));
+      } else if (budget) {
+        client.setQueryData<Budgets>(budgetsKey, (current) => current && ({
+          overall: current.overall?.id === budget.id ? null : current.overall,
+          byCategory: current.byCategory.filter((b) => b.id !== budget.id),
+        }));
+      }
+    },
   );
   const busy = save.isPending || remove.isPending;
   return (

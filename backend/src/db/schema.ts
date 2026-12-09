@@ -46,6 +46,14 @@ export const users = pgTable(
   (t) => [check("users_role_check", sql`${t.role} IN ('user', 'admin')`)],
 );
 
+export const publicUser = {
+  id: users.id,
+  email: users.email,
+  fullName: users.fullName,
+  timezone: users.timezone,
+  role: users.role,
+};
+
 export const passwordResetRequests = pgTable(
   "password_reset_requests",
   {

@@ -5,12 +5,11 @@ import helmet from "@fastify/helmet";
 import jwt from "@fastify/jwt";
 import rateLimit from "@fastify/rate-limit";
 import { z, ZodError } from "zod";
-import { eq } from "drizzle-orm";
 import { env } from "./config/env.js";
-import { db, pool } from "./config/db.js";
-import { users } from "./db/schema.js";
+import { pool } from "./config/db.js";
+import { userStatusCache } from "./config/cache.js";
 import { ApiError, uid, ok, required } from "./utils/api.js";
-import { authRoutes, publicUser, requireUnlocked } from "./modules/auth/index.js";
+import { authRoutes, requireUnlocked } from "./modules/auth/index.js";
 import type { GoogleTokenVerifier } from "./modules/auth/google.js";
 import { adminRoutes } from "./modules/admin/index.js";
 import { bankRoutes, catalogRoute } from "./modules/banks/index.js";
@@ -88,14 +87,13 @@ export async function buildApp(
       if (admin) throw forbidden();
       throw error;
     }
-    const [record] = await db
-      .select({ user: publicUser, isLocked: users.isLocked })
-      .from(users)
-      .where(eq(users.id, uid(req)));
+    const userId = uid(req).toLowerCase();
+    const record = userStatusCache.get(userId) ?? await userStatusCache.fetch(userId);
     if (!record && admin) throw forbidden();
-    requireUnlocked(required(record).isLocked);
-    if (admin && record.user.role !== "admin") throw forbidden();
-    req.user = record.user;
+    const { isLocked, ...user } = required(record);
+    requireUnlocked(isLocked);
+    if (admin && user.role !== "admin") throw forbidden();
+    req.user = user;
   });
   app.addHook(
     "onRequest",
