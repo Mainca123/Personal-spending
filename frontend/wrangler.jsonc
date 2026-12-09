@@ -2,6 +2,9 @@
   "name": "gon",
   "main": "worker.js",
   "compatibility_date": "2026-01-01",
+  "vars": {
+    "API_ORIGIN": "https://gon.mainca-it.duckdns.org"
+  },
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
