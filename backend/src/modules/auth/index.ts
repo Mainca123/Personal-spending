@@ -1,6 +1,7 @@
 import { randomBytes, createHash, createHmac } from "node:crypto";
 import argon2 from "argon2";
-import { and, eq, isNull, gt, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
+import { LRUCache } from "lru-cache";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 import { db, type Tx } from "../../config/db.js";
@@ -20,11 +21,12 @@ import {
   newPasswordSchema,
   passwordChangeTarget,
   replacePassword,
+  revokeRefreshTokens,
 } from "./passwords.js";
 
 declare module "@fastify/jwt" {
   interface FastifyJWT {
-    payload: { id: string };
+    payload: { id: string; ver: number };
     user: { id: string };
   }
 }
@@ -45,6 +47,9 @@ const cookie = {
 };
 const invalid = () =>
   new ApiError(401, "UNAUTHORIZED", "Thông tin đăng nhập không hợp lệ.");
+// Precomputed with the same Argon2id parameters as hashPassword.
+const dummyPasswordHash = "$argon2id$v=19$m=19456,t=2,p=1$2L0AZFA++jOJA5ztRKa3dA$77+QS+tOjHXzbkHlkCyXakA+CjrMDkBTmx4K5kduLxc";
+const sessionUser = { ...publicUser, tokenVersion: users.tokenVersion };
 export function requireUnlocked(isLocked: boolean) {
   if (isLocked)
     throw new ApiError(
@@ -55,7 +60,7 @@ export function requireUnlocked(isLocked: boolean) {
 }
 async function issue(
   tx: Tx,
-  user: Pick<typeof users.$inferSelect, keyof typeof publicUser>,
+  { tokenVersion, ...user }: Pick<typeof users.$inferSelect, keyof typeof sessionUser>,
 ) {
   const token = createHmac("sha256", env.JWT_REFRESH_SECRET)
     .update(randomBytes(48))
@@ -66,9 +71,11 @@ async function issue(
     tokenHash: hash(token),
     expiresAt: new Date(Date.now() + maxAge * 1000),
   });
-  return { user, token, maxAge };
+  return { user, tokenVersion, token, maxAge };
 }
 export function authRoutes(app: FastifyInstance, verifyGoogleIdToken = createGoogleTokenVerifier()) {
+  const loginWindow = 15 * 60_000;
+  const attempts = new LRUCache<string, { failures: number[]; pending: number }>({ max: 5000 });
   const send = (
     reply: FastifyReply,
     session: Awaited<ReturnType<typeof issue>>,
@@ -79,7 +86,7 @@ export function authRoutes(app: FastifyInstance, verifyGoogleIdToken = createGoo
     });
     return ok({
       user: session.user,
-      accessToken: app.jwt.sign({ id: session.user.id }),
+      accessToken: app.jwt.sign({ id: session.user.id, ver: session.tokenVersion }),
     });
   };
   app.get("/auth/providers", async () => ok({
@@ -93,19 +100,20 @@ export function authRoutes(app: FastifyInstance, verifyGoogleIdToken = createGoo
     const { email, fullName } = await verifyGoogleIdToken(credential);
     const session = await db.transaction(async (tx) => {
       const findUser = () => tx
-        .select({ user: publicUser, isLocked: users.isLocked })
+        .select({ user: sessionUser, isLocked: users.isLocked, emailVerified: users.emailVerified })
         .from(users)
         .where(eq(users.email, email))
-        .for("share");
+        .for("no key update");
       let [record] = await findUser();
       if (!record) {
         const [created] = await tx.insert(users).values({
           email,
+          emailVerified: true,
           fullName: Array.from(fullName).slice(0, 120).join(""),
           passwordHash: await hashPassword(randomBytes(32).toString("base64url")),
           timezone: env.APP_TIMEZONE,
           role: "user",
-        }).onConflictDoNothing({ target: users.email }).returning(publicUser);
+        }).onConflictDoNothing({ target: users.email }).returning(sessionUser);
         if (created) {
           await initializeUser(tx, created.id);
           return issue(tx, created);
@@ -115,8 +123,14 @@ export function authRoutes(app: FastifyInstance, verifyGoogleIdToken = createGoo
         if (!record) throw invalid();
       }
       requireUnlocked(record.isLocked);
+      if (!record.emailVerified && record.user.role !== "admin") {
+        record.user.tokenVersion = await replacePassword(
+          tx, record.user.id, randomBytes(32).toString("base64url"), { verifyEmail: true },
+        );
+      }
       return issue(tx, record.user);
     });
+    invalidateUser(session.user.id);
     return send(reply, session);
   });
   app.post("/auth/register", async (req, reply) => {
@@ -133,8 +147,8 @@ export function authRoutes(app: FastifyInstance, verifyGoogleIdToken = createGoo
       await db.transaction(async (tx) => {
         const [user] = await tx
           .insert(users)
-          .values({ email, fullName, passwordHash, timezone: env.APP_TIMEZONE })
-          .returning(publicUser);
+          .values({ email, fullName, passwordHash, emailVerified: false, timezone: env.APP_TIMEZONE })
+          .returning(sessionUser);
         await initializeUser(tx, user.id);
         return issue(tx, user);
       }),
@@ -150,24 +164,40 @@ export function authRoutes(app: FastifyInstance, verifyGoogleIdToken = createGoo
         ]),
       })
       .parse(req.body);
-    return send(
-      reply,
-      await db.transaction(async (tx) => {
+    const entry = attempts.get(email) ?? { failures: [], pending: 0 };
+    const cutoff = Date.now() - loginWindow;
+    entry.failures = entry.failures.filter(time => time > cutoff);
+    // Reserve a slot before awaiting I/O so concurrent attempts share the limit.
+    if (entry.failures.length + entry.pending >= 10)
+      throw new ApiError(429, "TOO_MANY_REQUESTS", "Quá nhiều lần đăng nhập. Vui lòng thử lại sau.");
+    entry.pending++;
+    attempts.set(email, entry);
+    try {
+      const session = await db.transaction(async (tx) => {
         const [record] = await tx
           .select({
-            user: publicUser,
+            user: sessionUser,
             passwordHash: users.passwordHash,
             isLocked: users.isLocked,
           })
           .from(users)
           .where(eq(users.email, email))
           .for("share");
-        if (!record || !(await argon2.verify(record.passwordHash, password)))
+        const valid = await argon2.verify(record?.passwordHash ?? dummyPasswordHash, password);
+        if (!valid || !record) {
+          entry.failures.push(Date.now());
           throw invalid();
+        }
         requireUnlocked(record.isLocked);
         return issue(tx, record.user);
-      }),
-    );
+      });
+      entry.failures = [];
+      return send(reply, session);
+    } finally {
+      entry.pending--;
+      if (!entry.pending && !entry.failures.length && attempts.peek(email) === entry)
+        attempts.delete(email);
+    }
   });
   app.post("/auth/forgot-password", async (req) => {
     const { email, note } = z
@@ -215,7 +245,7 @@ export function authRoutes(app: FastifyInstance, verifyGoogleIdToken = createGoo
           tx,
           userId,
           newPassword,
-          token ? hash(token) : undefined,
+          { keepTokenHash: token ? hash(token) : undefined },
         );
       });
       invalidateUser(userId);
@@ -225,35 +255,30 @@ export function authRoutes(app: FastifyInstance, verifyGoogleIdToken = createGoo
   app.post("/auth/refresh", async (req, reply) => {
     const token = req.cookies.refresh_token;
     if (!token) throw invalid();
-    return send(
-      reply,
-      await db.transaction(async (tx) => {
-        // Lock the user before the token, as password changes do. This keeps a
-        // concurrent rotation from issuing a new session after revocation.
-        const tokenHash = hash(token);
-        const [record] = await tx
-          .select({ user: publicUser, isLocked: users.isLocked })
-          .from(users)
-          .innerJoin(refreshTokens, eq(refreshTokens.userId, users.id))
-          .where(eq(refreshTokens.tokenHash, tokenHash))
-          .for("share", { of: users });
-        if (!record) throw invalid();
-        requireUnlocked(record.isLocked);
-        const [old] = await tx
-          .update(refreshTokens)
-          .set({ revokedAt: new Date() })
-          .where(
-            and(
-              eq(refreshTokens.tokenHash, tokenHash),
-              isNull(refreshTokens.revokedAt),
-              gt(refreshTokens.expiresAt, new Date()),
-            ),
-          )
-          .returning({ userId: refreshTokens.userId });
-        if (!old) throw invalid();
-        return issue(tx, record.user);
-      }),
-    );
+    const tokenHash = hash(token);
+    const session = await db.transaction(async (tx) => {
+      // Serialize rotations and password changes per user, then read the current token state.
+      const [record] = await tx
+        .select({ user: sessionUser, isLocked: users.isLocked })
+        .from(users)
+        .innerJoin(refreshTokens, eq(refreshTokens.userId, users.id))
+        .where(eq(refreshTokens.tokenHash, tokenHash))
+        .for("no key update", { of: users });
+      if (!record) throw invalid();
+      const [old] = await tx.select().from(refreshTokens)
+        .where(eq(refreshTokens.tokenHash, tokenHash)).for("update");
+      if (!old) throw invalid();
+      if (old.revokedAt !== null) {
+        await revokeRefreshTokens(tx, record.user.id);
+        return null; // Commit revocation before sending the unauthorized response.
+      }
+      requireUnlocked(record.isLocked);
+      if (old.expiresAt <= new Date()) throw invalid();
+      await tx.update(refreshTokens).set({ revokedAt: new Date() }).where(eq(refreshTokens.id, old.id));
+      return issue(tx, record.user);
+    });
+    if (!session) throw invalid();
+    return send(reply, session);
   });
   app.post("/auth/logout", async (req, reply) => {
     const token = req.cookies.refresh_token;

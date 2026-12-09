@@ -1,3 +1,22 @@
+const allowedRequestHeaders = [
+  "accept",
+  "accept-language",
+  "authorization",
+  "content-type",
+  "cookie",
+  "origin",
+  "user-agent",
+  "sec-fetch-site",
+  "sec-fetch-mode",
+  "sec-fetch-dest",
+  "x-requested-with",
+];
+
+const apiResponseHeaders = {
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "strict-origin-when-cross-origin",
+};
+
 export default {
   async fetch(request, env) {
     const incoming = new URL(request.url);
@@ -12,16 +31,21 @@ export default {
               message: "Thiếu biến môi trường API_ORIGIN trên Cloudflare.",
             },
           }),
-          { status: 500, headers: { "Content-Type": "application/json" } },
+          {
+            status: 500,
+            headers: { "Content-Type": "application/json", ...apiResponseHeaders },
+          },
         );
       }
 
       const target = new URL(incoming.pathname + incoming.search, origin);
-      const headers = new Headers(request.headers);
-      headers.delete("host");
-      if (!headers.has("origin")) {
-        headers.set("origin", incoming.origin);
+      const headers = new Headers();
+      for (const name of allowedRequestHeaders) {
+        const value = request.headers.get(name);
+        if (value !== null) headers.set(name, value);
       }
+      const clientIp = request.headers.get("CF-Connecting-IP");
+      if (clientIp) headers.set("x-forwarded-for", clientIp);
 
       const init = {
         method: request.method,
@@ -33,11 +57,11 @@ export default {
       }
 
       const upstream = await fetch(target.toString(), init);
-      return new Response(upstream.body, {
-        status: upstream.status,
-        statusText: upstream.statusText,
-        headers: upstream.headers,
-      });
+      const response = new Response(upstream.body, upstream);
+      for (const [name, value] of Object.entries(apiResponseHeaders)) {
+        response.headers.set(name, value);
+      }
+      return response;
     }
 
     return env.ASSETS.fetch(request);

@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { createHash, timingSafeEqual } from "node:crypto";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { env } from "../../config/env.js";
 import { db } from "../../config/db.js";
@@ -13,6 +13,7 @@ import {
 import { ApiError, money, label } from "../../utils/api.js";
 const digest = (v: string) => createHash("sha256").update(v).digest();
 const expected = digest("Apikey " + env.SEPAY_WEBHOOK_API_KEY);
+const normalizeAccountNumber = (value: string) => value.replace(/\s+/g, "").toUpperCase();
 const localTimestamp = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2} (?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/)
@@ -58,36 +59,39 @@ export function webhookRoutes(app: FastifyInstance) {
           ...new Set(
             ((p.content ?? "") + " " + (p.description ?? ""))
               .toUpperCase()
-              .match(/\bCT[A-Z0-9]{4,8}\b/g) ?? [],
+              .match(/\bCT[A-Z0-9]{6,8}\b/g) ?? [],
           ),
         ];
         // Ưu tiên khớp trực tiếp theo mã trackingCode (duy nhất toàn hệ thống) kể cả khi user không nhập STK cá nhân
-        if (p.transferType === "out" && codes.length) {
+        if (codes.length) {
           const matches = await tx
             .select({
               id: t.id,
               userId: t.userId,
-              status: t.status,
-              sepayTxId: t.sepayTxId,
+              accountNumber: a.accountNumber,
             })
             .from(t)
-            .where(
+            .leftJoin(a, eq(a.id, t.bankAccountId))
+            .where(and(
+              eq(t.status, "pending"),
+              isNull(t.sepayTxId),
+              gte(t.createdAt, sql`now() - interval '72 hours'`),
               inArray(
                 sql<string>`split_part(${t.trackingCode},' ',-1)`,
                 codes,
               ),
-            )
+            ))
             .limit(2)
-            .for("update");
+            .for("update", { of: t });
           if (matches.length === 1) {
             const match = matches[0];
-            if (match.status !== "cancelled" && match.sepayTxId === null) {
-              await tx
-                .update(t)
-                .set({ ...data, status: "confirmed" })
-                .where(and(eq(t.userId, match.userId), eq(t.id, match.id)));
-              return match.userId;
-            }
+            const linkedNumber = normalizeAccountNumber(match.accountNumber ?? "");
+            if (linkedNumber && linkedNumber !== normalizeAccountNumber(p.accountNumber)) return;
+            await tx
+              .update(t)
+              .set({ ...data, status: "confirmed" })
+              .where(and(eq(t.userId, match.userId), eq(t.id, match.id)));
+            return match.userId;
           }
         }
         const accounts = await tx

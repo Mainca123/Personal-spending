@@ -19,6 +19,8 @@ export function required<T>(row: T | undefined): T {
 }
 export const ok = <T>(data: T) => ({ success: true, data });
 export const deleted = ok({ deleted: true });
+export const containsLiteral = (value: string) =>
+  "%" + value.replace(/[\\%_]/g, "\\$&") + "%";
 export const idOf = (req: FastifyRequest) =>
   z.strictObject({ id: z.uuid() }).parse(req.params).id;
 export const uid = (req: FastifyRequest) => req.user.id;

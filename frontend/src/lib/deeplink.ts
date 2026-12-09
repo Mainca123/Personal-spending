@@ -68,21 +68,3 @@ export function bankDeeplink(
   }
   return url.href;
 }
-
-export function sepayReceiveQrUrl(
-  bankCode: string,
-  accountNumber: string,
-  amount: number | null,
-  description: string,
-) {
-  const url = new URL("https://qr.sepay.vn/img");
-  url.searchParams.set("acc", accountNumber.trim());
-  url.searchParams.set("bank", bankCode.trim());
-  if (amount !== null && amount > 0) {
-    url.searchParams.set("amount", String(amount));
-  }
-  if (description.trim()) {
-    url.searchParams.set("des", description.trim());
-  }
-  return url.href;
-}

@@ -1,5 +1,5 @@
 import argon2 from "argon2";
-import { and, eq, isNull, ne } from "drizzle-orm";
+import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Tx } from "../../config/db.js";
 import { refreshTokens, users } from "../../db/schema.js";
@@ -30,26 +30,31 @@ export async function passwordChangeTarget(tx: Tx, userId: string) {
   return user;
 }
 
+export async function revokeRefreshTokens(tx: Tx, userId: string, keepTokenHash?: string) {
+  await tx.update(refreshTokens).set({ revokedAt: new Date() }).where(and(
+    eq(refreshTokens.userId, userId),
+    isNull(refreshTokens.revokedAt),
+    keepTokenHash ? ne(refreshTokens.tokenHash, keepTokenHash) : undefined,
+  ));
+}
+
 export async function replacePassword(
   tx: Tx,
   userId: string,
   password: string,
-  keepTokenHash?: string,
+  options: { keepTokenHash?: string; verifyEmail?: boolean } = {},
 ) {
   const passwordHash = await hashPassword(password);
-  const now = new Date();
-  await tx
+  const [updated] = await tx
     .update(users)
-    .set({ passwordHash, updatedAt: now })
-    .where(eq(users.id, userId));
-  await tx
-    .update(refreshTokens)
-    .set({ revokedAt: now })
-    .where(
-      and(
-        eq(refreshTokens.userId, userId),
-        isNull(refreshTokens.revokedAt),
-        keepTokenHash ? ne(refreshTokens.tokenHash, keepTokenHash) : undefined,
-      ),
-    );
+    .set({
+      passwordHash,
+      updatedAt: new Date(),
+      tokenVersion: sql`${users.tokenVersion} + 1`,
+      emailVerified: options.verifyEmail,
+    })
+    .where(eq(users.id, userId))
+    .returning({ tokenVersion: users.tokenVersion });
+  await revokeRefreshTokens(tx, userId, options.keepTokenHash);
+  return updated.tokenVersion;
 }

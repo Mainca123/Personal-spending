@@ -24,6 +24,8 @@ export const users = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     email: varchar("email", { length: 255 }).notNull().unique(),
+    emailVerified: boolean("email_verified").notNull().default(false),
+    tokenVersion: integer("token_version").notNull().default(1),
     passwordHash: text("password_hash").notNull(),
     fullName: varchar("full_name", { length: 120 }).notNull(),
     role: varchar("role", { length: 20, enum: ["user", "admin"] })

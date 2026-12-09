@@ -27,7 +27,7 @@ export async function buildApp(
   const app = Fastify({
     logger: env.NODE_ENV !== "test",
     bodyLimit: 65536,
-    trustProxy: true,
+    trustProxy: (_address, hop) => hop === 0,
   });
   await app.register(helmet);
   await app.register(cors, {
@@ -43,6 +43,7 @@ export async function buildApp(
   await app.register(rateLimit, { global: false, timeWindow: "1 minute" });
   const queryRoutes = new Set([
     "/api/v1/admin/users",
+    "/api/v1/admin/reset-requests",
     "/api/v1/budgets",
     "/api/v1/stats/overview",
     "/api/v1/transactions",
@@ -66,12 +67,17 @@ export async function buildApp(
     ) {
       if (req.body != null) empty.parse(req.body);
     }
-    if (
-      route.startsWith("/api/v1/auth/") &&
-      req.method === "POST" &&
-      req.headers.origin &&
-      !env.FRONTEND_URL.includes(req.headers.origin)
-    ) {
+  });
+  app.addHook("onRequest", async (req) => {
+    const route = req.routeOptions.url ?? req.url.split("?", 1)[0];
+    if (!route.startsWith("/api/v1/auth/") ||
+        !["POST", "PUT", "PATCH", "DELETE"].includes(req.method)) return;
+    const { origin, cookie } = req.headers;
+    const cookieRoute = route === "/api/v1/auth/refresh" || route === "/api/v1/auth/logout";
+    const invalidOrigin = origin !== undefined && !env.FRONTEND_URL.includes(origin);
+    const missingOrigin = cookieRoute && env.NODE_ENV === "production" &&
+      cookie !== undefined && origin === undefined && req.headers["sec-fetch-site"] !== "same-origin";
+    if (invalidOrigin || missingOrigin) {
       throw new ApiError(403, "FORBIDDEN", "Nguồn yêu cầu không hợp lệ.");
     }
   });
@@ -81,8 +87,9 @@ export async function buildApp(
     if (!admin && !personal) return;
     const forbidden = () =>
       new ApiError(403, "FORBIDDEN", "Bạn không có quyền thực hiện thao tác này.");
+    let payload;
     try {
-      await req.jwtVerify();
+      payload = await req.jwtVerify<{ id: string; ver: number }>();
     } catch (error) {
       if (admin) throw forbidden();
       throw error;
@@ -90,7 +97,9 @@ export async function buildApp(
     const userId = uid(req).toLowerCase();
     const record = userStatusCache.get(userId) ?? await userStatusCache.fetch(userId);
     if (!record && admin) throw forbidden();
-    const { isLocked, ...user } = required(record);
+    const { isLocked, tokenVersion, ...user } = required(record);
+    if (payload.ver !== tokenVersion)
+      throw new ApiError(401, "UNAUTHORIZED", "Phiên đăng nhập không hợp lệ.");
     requireUnlocked(isLocked);
     if (admin && user.role !== "admin") throw forbidden();
     req.user = user;

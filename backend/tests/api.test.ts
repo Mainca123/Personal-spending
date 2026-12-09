@@ -1,5 +1,5 @@
-import { beforeAll, afterAll, it, expect, vi } from "vitest";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { beforeAll, beforeEach, afterAll, it, expect, vi } from "vitest";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { createServer } from "node:net";
 import { generateKeyPairSync, randomBytes, sign } from "node:crypto";
@@ -7,6 +7,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import EmbeddedPostgres from "embedded-postgres";
 import postgres from "pg";
+import argon2 from "argon2";
 import dotenv from "dotenv";
 import type { FastifyInstance, HTTPMethods } from "fastify";
 
@@ -17,6 +18,9 @@ const googleClientId = "test-client.apps.googleusercontent.com";
 const googleKey = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const googleJwk = { ...googleKey.publicKey.export({ format: "jwk" }), kid: "test-key" };
 const fetchKeys = vi.fn(async () => Response.json({ keys: [googleJwk] }));
+let clientNumber = 0;
+let clientAddress = "198.51.100.1";
+beforeEach(() => { clientAddress = "203.0.113." + ++clientNumber; });
 
 function googleCredential(claims: Record<string, unknown> = {}, header = { alg: "RS256", kid: googleJwk.kid }) {
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
@@ -34,7 +38,7 @@ function googleCredential(claims: Record<string, unknown> = {}, header = { alg: 
 const googleLogin = (credential: string) => app.inject({
   method: "POST",
   url: "/api/v1/auth/google",
-  remoteAddress: "192.0.2.51",
+  remoteAddress: clientAddress,
   payload: { credential },
 });
 async function call(
@@ -46,6 +50,7 @@ async function call(
   return app.inject({
     method,
     url: "/api/v1" + path,
+    remoteAddress: clientAddress,
     payload: body,
     headers: auth ? { authorization: "Bearer " + auth } : {},
   });
@@ -113,6 +118,7 @@ beforeAll(async () => {
   }
   Object.assign(process.env, dotenv.parse(await readFile(".env.example")), {
     NODE_ENV: "test",
+    ADMIN_INITIAL_PASSWORD: "",
     RATE_LIMIT_AUTH_MAX: "40",
     GOOGLE_CLIENT_ID: googleClientId,
     DATABASE_URL:
@@ -160,6 +166,42 @@ afterAll(async () => {
   }
   await stopDatabase?.();
 }, 30000);
+it("backfills legacy users once and uses the configured password only on the first seed", async () => {
+  const { pool } = await import("../src/config/db.js");
+  await pool.query("CREATE DATABASE upgrade_test");
+  const url = new URL(process.env.DATABASE_URL!);
+  url.pathname = "/upgrade_test";
+  const legacy = new postgres.Client({ connectionString: url.href });
+  const run = (script: string, password: string) => execFileSync(
+    process.execPath, ["--import", "tsx", "src/db/" + script + ".ts"],
+    { env: { ...process.env, DATABASE_URL: url.href, ADMIN_INITIAL_PASSWORD: password }, stdio: "pipe" },
+  );
+  await legacy.connect();
+  try {
+    await legacy.query("CREATE TABLE schema_migrations (name text PRIMARY KEY)");
+    for (const file of (await readdir("src/db/migrations")).sort().filter(f => f.endsWith(".sql") && f < "0006")) {
+      await legacy.query(await readFile("src/db/migrations/" + file, "utf8"));
+      await legacy.query("INSERT INTO schema_migrations VALUES ($1)", [file.slice(0, -4)]);
+    }
+    const insert = (email: string) => legacy.query(
+      "INSERT INTO users(email, full_name, password_hash) VALUES ($1, 'Test', 'unused')", [email],
+    );
+    await insert("legacy@example.com");
+    run("migrate", "");
+    await insert("new@example.com");
+    run("migrate", "");
+    expect((await legacy.query("SELECT email_verified, token_version FROM users ORDER BY email")).rows)
+      .toEqual([{ email_verified: true, token_version: 1 }, { email_verified: false, token_version: 1 }]);
+    const initialPassword = randomBytes(24).toString("hex");
+    run("seed", initialPassword);
+    run("seed", "different-password");
+    const { rows } = await legacy.query("SELECT password_hash FROM users WHERE role = 'admin'");
+    expect(await argon2.verify(rows[0].password_hash, initialPassword)).toBe(true);
+  } finally {
+    await legacy.end();
+  }
+}, 30000);
+
 it("reports Google availability publicly and returns 503 when disabled", async () => {
   const providers = () => data("GET", "/auth/providers", undefined, "");
   expect(await providers()).toEqual({ googleEnabled: true, googleClientId });
@@ -195,18 +237,32 @@ it("registers a Google user once with defaults and issues standard sessions", as
   expect(categories).toHaveLength(8);
   expect(categories.every((c: { isDefault: boolean }) => c.isDefault)).toBe(true);
   const { pool } = await import("../src/config/db.js");
+  expect((await pool.query("SELECT email_verified, token_version FROM users WHERE id=$1", [user.id])).rows[0])
+    .toEqual({ email_verified: true, token_version: 1 });
   expect((await pool.query("SELECT 1 FROM user_reflection_stats WHERE user_id=$1", [user.id])).rowCount).toBe(1);
   expect((await refresh(sessions[0].cookies[0].value)).statusCode).toBe(200);
   expect(fetchKeys).toHaveBeenCalledTimes(1);
 });
 
-it("signs an existing password user in with Google and preserves their profile", async () => {
-  const user = await data("GET", "/auth/me");
-  const res = await googleLogin(googleCredential({
+it("verifies a local account once and invalidates its old credentials and sessions", async () => {
+  const email = "google-link@example.com";
+  const password = "original-password";
+  const original = await call("POST", "/auth/register", { email, password, fullName: "Local Profile" }, "");
+  const { user, accessToken } = original.json().data;
+  expect(await data("GET", "/auth/me", undefined, accessToken)).toEqual(user);
+  const credential = googleCredential({
     email: user.email.toUpperCase(), name: "Google Profile", iss: "accounts.google.com",
-  }));
-  expect(res.statusCode).toBe(200);
-  expect(res.json().data.user).toEqual(user);
+  });
+  const sessions = await Promise.all([googleLogin(credential), googleLogin(credential)]);
+  for (const res of sessions) {
+    expect(res.statusCode).toBe(200);
+    expect(res.json().data.user).toEqual(user);
+    expect(app.jwt.decode(res.json().data.accessToken)).toMatchObject({ ver: 2 });
+    expect(await data("GET", "/auth/me", undefined, res.json().data.accessToken)).toEqual(user);
+  }
+  expect((await call("GET", "/auth/me", undefined, accessToken)).statusCode).toBe(401);
+  expect((await login(email, password)).statusCode).toBe(401);
+  expect((await refresh(original.cookies[0].value)).statusCode).toBe(401);
 });
 
 it("rejects malformed credentials, invalid signatures and invalid Google claims", async () => {
@@ -287,6 +343,7 @@ it("connects to PostgreSQL and rotates and revokes refresh cookies", async () =>
     "user",
   );
   const next = results.find((r) => r.statusCode === 200)!.cookies[0].value;
+  expect((await session("refresh", next)).statusCode).toBe(401);
   expect((await session("logout", next)).json().data.ok).toBe(true);
   expect((await session("refresh", next)).statusCode).toBe(401);
 });
@@ -342,7 +399,7 @@ it("confirms QR once on concurrent webhook deliveries and invalidates cached mon
     recipientAccount: "99999",
   };
   const qr = await data("POST", "/transactions/qr-init", q);
-  expect(qr.trackingCode).toMatch(/^SEVQR CT[A-Z0-9]{6}$/);
+  expect(qr.trackingCode).toMatch(/^SEVQR CT[A-F0-9]{8}$/);
   expect((await data("GET", "/stats/overview?month=" + month)).totalSpent).toBe(
     0,
   );
@@ -365,6 +422,9 @@ it("confirms QR once on concurrent webhook deliveries and invalidates cached mon
     });
   expect((await hook("invalid")).statusCode).toBe(401);
   const key = process.env.SEPAY_WEBHOOK_API_KEY!;
+  expect((await hook(key, { ...event, accountNumber: "012345" })).statusCode).toBe(200);
+  expect(await data("GET", "/transactions/" + qr.transaction.id)).toMatchObject({ status: "pending" });
+  event.accountNumber = "12 345";
   for (const r of await Promise.all([hook(key), hook(key)]))
     expect(r.json()).toEqual({ success: true });
   expect(await data("GET", "/transactions/" + qr.transaction.id)).toMatchObject(
@@ -378,7 +438,7 @@ it("confirms QR once on concurrent webhook deliveries and invalidates cached mon
   });
   expect(stats.dailyTrend[0]).toEqual({ date: "2026-02-01", total: 80000 });
   expect(stats.byCategory[0].percent).toBe(100);
-  const fallback = { ...event, id: 92706, content: "khác" };
+  const fallback = { ...event, accountNumber: "12345", id: 92706, content: "khác" };
   await Promise.all([hook(key, fallback), hook(key, fallback)]);
   const page = await call(
     "GET",
@@ -564,6 +624,7 @@ const refresh = (value: string) =>
   app.inject({
     method: "POST",
     url: "/api/v1/auth/refresh",
+    remoteAddress: clientAddress,
     cookies: { refresh_token: value },
   });
 
@@ -657,8 +718,12 @@ it("changes a regular user's password and keeps only the caller's refresh sessio
     payload: { currentPassword, newPassword },
   });
   expect(changed.json().data).toEqual({ ok: true });
+  expect((await call("GET", "/auth/me", undefined, access)).statusCode).toBe(401);
+  const rotated = await refresh(session.cookies[0].value);
+  expect(rotated.statusCode).toBe(200);
+  expect(app.jwt.decode(rotated.json().data.accessToken)).toMatchObject({ ver: 2 });
   expect((await refresh(first.cookies[0].value)).statusCode).toBe(401);
-  expect((await refresh(session.cookies[0].value)).statusCode).toBe(200);
+  expect((await refresh(rotated.cookies[0].value)).statusCode).toBe(401);
   expect((await login(email, currentPassword)).statusCode).toBe(401);
   expect((await login(email, newPassword)).statusCode).toBe(200);
 });
@@ -678,6 +743,7 @@ it("deduplicates forgot-password requests and atomically resolves them on admin 
   );
   const userId = registered.json().data.user.id;
   const secondSession = await login(email, "first-password");
+  await data("GET", "/auth/me", undefined, secondSession.json().data.accessToken);
   const admin = (await login("admin@quanlychitieu.vn", "Admin0973@")).json()
     .data;
   const forgot = (address: string) =>
@@ -747,8 +813,10 @@ it("deduplicates forgot-password requests and atomically resolves them on admin 
       )
     ).rows[0].resolved_by,
   ).toBe(admin.user.id);
-  for (const session of [registered, secondSession])
+  for (const session of [registered, secondSession]) {
+    expect((await call("GET", "/auth/me", undefined, session.json().data.accessToken)).statusCode).toBe(401);
     expect((await refresh(session.cookies[0].value)).statusCode).toBe(401);
+  }
   expect((await login(email, "first-password")).statusCode).toBe(401);
   expect((await login(email, "admin-issued-password")).statusCode).toBe(200);
   await forgot(email);
@@ -756,6 +824,15 @@ it("deduplicates forgot-password requests and atomically resolves them on admin 
     "pending",
     "resolved",
   ]);
+  const resetPage = async (query: string) =>
+    call("GET", "/admin/reset-requests" + query, undefined, admin.accessToken);
+  expect((await resetPage("")).json().meta).toEqual({ page: 1, limit: 20, total: 2 });
+  expect((await resetPage("?page=2&limit=1")).json()).toMatchObject({
+    data: [{ id: pending[0].id }], meta: { page: 2, limit: 1, total: 2 },
+  });
+  expect((await resetPage("?page=3&limit=1")).json().data).toEqual([]);
+  for (const query of ["?limit=51", "?page=0", "?unknown=1"])
+    expect((await resetPage(query)).statusCode).toBe(400);
 });
 
 it("paginates literal email matches with pending resets first, then newest users", async () => {
@@ -834,7 +911,6 @@ it("blocks login, refresh and existing access tokens while locked, and keeps old
   for (const res of [
     await login(email, password),
     await googleLogin(googleCredential({ email })),
-    await refresh(first.cookies[0].value),
     await call("GET", "/auth/me", undefined, accessToken),
     await call("GET", "/categories", undefined, accessToken),
   ]) {
@@ -844,6 +920,7 @@ it("blocks login, refresh and existing access tokens while locked, and keeps old
       message: "Tài khoản của bạn đã bị khóa. Vui lòng liên hệ quản trị viên.",
     });
   }
+  expect((await refresh(first.cookies[0].value)).statusCode).toBe(401);
   expect(await setLock(false)).toEqual({
     ok: true, userId: user.id, isLocked: false,
   });
@@ -888,7 +965,7 @@ it("links a bank by code alone and prevents duplicate empty accounts per user an
       recipientAccount: "99999",
     }),
   ).toMatchObject({
-    trackingCode: expect.stringMatching(/^SEVQR CT[A-Z0-9]{6}$/),
+    trackingCode: expect.stringMatching(/^SEVQR CT[A-F0-9]{8}$/),
     willAutoConfirmBySePay: true,
   });
   expect(await data("POST", "/banks/accounts", bank, other)).toMatchObject({
@@ -898,24 +975,132 @@ it("links a bank by code alone and prevents duplicate empty accounts per user an
 });
 
 it("applies the public auth rate limit to forgot-password requests", async () => {
-  const forgot = () =>
+  const forgot = (client = "192.0.2.60", earlierHop = "192.0.2.61") =>
     app.inject({
       method: "POST",
       url: "/api/v1/auth/forgot-password",
       remoteAddress: "192.0.2.50",
+      headers: { "x-forwarded-for": earlierHop + ", " + client },
       payload: { email: "unknown@example.com" },
     });
   for (let i = 0; i < Number(process.env.RATE_LIMIT_AUTH_MAX); i++) {
     expect((await forgot()).statusCode).toBe(200);
   }
-  expect((await forgot()).statusCode).toBe(429);
+  expect((await forgot("192.0.2.60", "192.0.2.62")).statusCode).toBe(429);
+  expect((await forgot("192.0.2.63")).statusCode).toBe(200);
   const google = await app.inject({
     method: "POST",
     url: "/api/v1/auth/google",
     remoteAddress: "192.0.2.50",
+    headers: { "x-forwarded-for": "192.0.2.60" },
     payload: { credential: googleCredential() },
   });
   expect(google.statusCode).toBe(429);
+});
+
+it("limits failed logins per normalized email, resetting on success and after 15 minutes", async () => {
+  const email = "limiter@example.com", password = "correct-password";
+  await data("POST", "/auth/register", { email, password, fullName: "Limiter" }, "");
+  for (let i = 0; i < 3; i++)
+    expect((await login(email, "incorrect")).statusCode).toBe(401);
+  expect((await login(email, password)).statusCode).toBe(200);
+  for (let i = 0; i < 10; i++) {
+    const attempt = await app.inject({
+      method: "POST", url: "/api/v1/auth/login", remoteAddress: "192.0.2." + (100 + i),
+      payload: { email: i % 2 ? email : email.toUpperCase(), password: "incorrect" },
+    });
+    expect(attempt.statusCode).toBe(401);
+  }
+  const blocked = await login(email, password);
+  expect(blocked.statusCode).toBe(429);
+  expect(blocked.json().error.code).toBe("TOO_MANY_REQUESTS");
+  const verify = vi.spyOn(argon2, "verify");
+  try {
+    expect((await login("absent@example.com", password)).statusCode).toBe(401);
+    expect(verify).toHaveBeenCalledWith(expect.stringMatching(/^\$argon2id\$v=19\$m=19456,t=2,p=1\$/), password);
+  } finally {
+    verify.mockRestore();
+  }
+  const afterWindow = Date.now() + 15 * 60_000;
+  const clock = vi.spyOn(Date, "now").mockReturnValue(afterWindow);
+  try {
+    expect((await login(email, password)).statusCode).toBe(200);
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+it("requires an allowed origin or same-origin fetch metadata for production refresh and logout cookies", async () => {
+  const { env } = await import("../src/config/env.js");
+  const originalEnv = env.NODE_ENV;
+  const session = await login("other@example.com", "correct-password");
+  let cookie = "refresh_token=" + session.cookies[0].value;
+  const request = (route: string, headers: Record<string, string>, method: HTTPMethods = "POST") =>
+    app.inject({ method, url: "/api/v1/auth/" + route, headers, remoteAddress: clientAddress });
+  try {
+    env.NODE_ENV = "production";
+    for (const route of ["refresh", "logout"]) {
+      const rejected: Record<string, string>[] = [
+        { cookie }, { cookie, "sec-fetch-site": "same-site" }, { cookie, "sec-fetch-site": "cross-site" },
+        { cookie, origin: "" }, { cookie, origin: "https://other.example", "sec-fetch-site": "same-origin" },
+      ];
+      for (const headers of rejected)
+        expect((await request(route, headers)).statusCode).toBe(403);
+      for (const method of ["PUT", "PATCH", "DELETE"] as const)
+        expect((await request(route, { cookie }, method)).statusCode).toBe(403);
+    }
+    expect((await request("refresh", {})).statusCode).toBe(401);
+    expect((await request("logout", {})).statusCode).toBe(200);
+    const rotated = await request("refresh", { cookie, origin: env.FRONTEND_URL[0] });
+    expect(rotated.statusCode).toBe(200);
+    cookie = "refresh_token=" + rotated.cookies[0].value;
+    expect((await request("logout", { cookie, "sec-fetch-site": "same-origin" })).statusCode).toBe(200);
+  } finally {
+    env.NODE_ENV = originalEnv;
+  }
+});
+
+it("searches transaction descriptions for literal backslashes, percent signs and underscores", async () => {
+  const create = (description: string) => data("POST", "/transactions", { categoryId: category, amount: 1, description });
+  const literal = await create("receipt\\%_");
+  const plain = await create("receipt123");
+  for (const search of ["\\", "%", "_"]) {
+    const rows = await data("GET", "/transactions?search=" + encodeURIComponent(search));
+    expect(rows.map((row: { id: string }) => row.id)).toContain(literal.id);
+    expect(rows.map((row: { id: string }) => row.id)).not.toContain(plain.id);
+  }
+});
+
+it("only settles recent pending QR codes and supports legacy codes and unnumbered accounts", async () => {
+  const { pool } = await import("../src/config/db.js");
+  const user = await data("GET", "/auth/me");
+  const unnumbered = await data("POST", "/banks/accounts", { bankCode: "STB", sepayEnabled: true });
+  const cases = [
+    { suffix: "ABCD12", age: 71, status: "pending", bankId: null, settles: true },
+    { suffix: "ABCD123", age: 0, status: "pending", bankId: unnumbered.id, settles: true },
+    { suffix: "ABCD1234", age: 73, status: "pending", bankId: null, settles: false },
+    { suffix: "ABCD1235", age: 0, status: "confirmed", bankId: null, settles: false },
+    { suffix: "ABCD1236", age: 0, status: "cancelled", bankId: null, settles: false },
+  ];
+  for (const [i, item] of cases.entries()) {
+    const code = "SEVQR CT" + item.suffix;
+    const { rows: [row] } = await pool.query(
+      "INSERT INTO transactions(user_id, bank_account_id, amount, source, status, tracking_code, created_at) " +
+      "VALUES ($1, $2, 0, 'qr_static', $3, $4, now() - $5 * interval '1 hour') RETURNING id",
+      [user.id, item.bankId, item.status, code, item.age],
+    );
+    const id = 93000 + i;
+    const res = await app.inject({
+      method: "POST", url: "/api/webhooks/sepay", remoteAddress: clientAddress,
+      headers: { authorization: "Apikey " + process.env.SEPAY_WEBHOOK_API_KEY },
+      payload: { id, accountNumber: "000123", gateway: "STB", transferType: "out", transferAmount: 123,
+        transactionDate: "2026-01-02 01:00:00", description: code.toLowerCase() },
+    });
+    expect(res.json()).toEqual({ success: true });
+    expect(await data("GET", "/transactions/" + row.id)).toMatchObject({
+      status: item.settles ? "confirmed" : item.status, sepayTxId: item.settles ? id : null,
+    });
+  }
 });
 
 it("avoids extra database round-trips on warm reads and budget writes", async () => {

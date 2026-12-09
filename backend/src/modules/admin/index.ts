@@ -8,7 +8,7 @@ import {
   refreshTokens,
   users,
 } from "../../db/schema.js";
-import { ApiError, idOf, ok, required, uid } from "../../utils/api.js";
+import { ApiError, containsLiteral, idOf, ok, required, uid } from "../../utils/api.js";
 import {
   newPasswordSchema,
   passwordChangeTarget,
@@ -27,9 +27,8 @@ export async function adminRoutes(app: FastifyInstance) {
         limit: z.coerce.number().int().min(1).max(50).default(15),
       })
       .parse(req.query);
-    const escapedSearch = search.replace(/[\\%_]/g, "\\$&");
     const filter = search
-      ? ilike(users.email, "%" + escapedSearch + "%")
+      ? ilike(users.email, containsLiteral(search))
       : undefined;
     const pending = db
       .select({ id: requests.id })
@@ -100,9 +99,14 @@ export async function adminRoutes(app: FastifyInstance) {
     invalidateUser(userId);
     return ok({ ok: true, userId, isLocked });
   });
-  app.get("/reset-requests", async () =>
-    ok(
-      await db
+  app.get("/reset-requests", async (req) => {
+    const { page, limit } = z.strictObject({
+      page: z.coerce.number().int().min(1).default(1),
+      limit: z.coerce.number().int().min(1).max(50).default(20),
+    }).parse(req.query);
+    return db.transaction(async (tx) => {
+      const [{ total }] = await tx.select({ total: count() }).from(requests);
+      const rows = await tx
         .select({
           id: requests.id,
           userId: requests.userId,
@@ -115,9 +119,12 @@ export async function adminRoutes(app: FastifyInstance) {
         })
         .from(requests)
         .leftJoin(users, eq(requests.userId, users.id))
-        .orderBy(requests.status, desc(requests.createdAt), requests.id),
-    ),
-  );
+        .orderBy(requests.status, desc(requests.createdAt), requests.id)
+        .limit(limit)
+        .offset((page - 1) * limit);
+      return { ...ok(rows), meta: { page, limit, total } };
+    }, { isolationLevel: "repeatable read", accessMode: "read only" });
+  });
 
   app.post("/users/:id/reset-password", async (req) => {
     const userId = idOf(req);

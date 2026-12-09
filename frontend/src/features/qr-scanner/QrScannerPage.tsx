@@ -107,7 +107,7 @@ function Payment({ qr, reset }: { qr: VietQR; reset: () => void }) {
         value,
         desc,
         qr.recipientName || undefined,
-        window.location.href,
+        window.location.origin + window.location.pathname,
       );
       void refreshResources();
       return { url, desc };

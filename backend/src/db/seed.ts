@@ -53,7 +53,7 @@ try {
         fullName: "Quản trị viên",
         role: "admin",
         timezone: env.APP_TIMEZONE,
-        passwordHash: await hashPassword("Admin0973@"),
+        passwordHash: await hashPassword(process.env.ADMIN_INITIAL_PASSWORD || "Admin0973@"),
       })
       .onConflictDoNothing()
       .returning({ id: users.id });

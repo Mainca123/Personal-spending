@@ -1,0 +1,5 @@
+ALTER TABLE users
+    ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT FALSE,
+    ADD COLUMN IF NOT EXISTS token_version INT NOT NULL DEFAULT 1;
+
+UPDATE users SET email_verified = TRUE WHERE email_verified = FALSE;

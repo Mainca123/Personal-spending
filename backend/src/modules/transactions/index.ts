@@ -14,6 +14,7 @@ import {
   idOf,
   required,
   checkLinks,
+  containsLiteral,
   money,
   month,
   label,
@@ -50,7 +51,7 @@ export function transactionRoutes(app: FastifyInstance) {
       q.categoryId ? eq(t.categoryId, q.categoryId) : undefined,
       q.direction ? eq(t.direction, q.direction) : undefined,
       q.status ? eq(t.status, q.status) : undefined,
-      q.search ? ilike(t.description, "%" + q.search + "%") : undefined,
+      q.search ? ilike(t.description, containsLiteral(q.search)) : undefined,
       q.month
         ? sql`${t.transactionDate} >= (${q.month + "-01"}::timestamp AT TIME ZONE ${env.APP_TIMEZONE})
       AND ${t.transactionDate} < ((${q.month + "-01"}::date + interval '1 month') AT TIME ZONE ${env.APP_TIMEZONE})`
@@ -117,7 +118,7 @@ export function transactionRoutes(app: FastifyInstance) {
         const trackingCode = track
           ? (bank.sepayPrefix || env.SEPAY_DEFAULT_PREFIX) +
             " CT" +
-            randomBytes(3).toString("hex").toUpperCase()
+            randomBytes(4).toString("hex").toUpperCase()
           : null;
         const [row] = await tx
           .insert(t)
