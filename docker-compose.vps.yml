@@ -1,20 +1,21 @@
 # ==============================================================================
-# Docker Compose tối ưu cho Azure VPS 1 GiB RAM (Portainer + Nginx Proxy Manager)
-# - Dùng image đã build sẵn bởi GitHub Actions (không tốn RAM build trên VPS!)
-# - Kết nối trực tiếp TiDB Cloud PostgreSQL (hoặc Azure PostgreSQL Flexible Server)
+# Docker Compose CHỈ CHẠY BACKEND trên Azure VPS 1 GiB RAM (~65MB RAM)
+# - Frontend deploy riêng lên Cloudflare Pages (miễn phí, CDN toàn cầu, tự proxy /api/*)
+# - Backend image được GitHub Actions tự build sẵn -> VPS chỉ pull về chạy trong 5 giây
 # - Gắn vào external network `web` (không mở port ra ngoài)
 # - Trên Nginx Proxy Manager:
-#     Domain: gon.mainca-it.duckdns.org (hoặc chitieu.mainca-it.duckdns.org)
-#     Forward Hostname: gon-app | Forward Port: 10000 | Force SSL + HTTP/2
+#     Domain: api-gon.mainca-it.duckdns.org
+#     Forward Hostname: gon-api | Forward Port: 3000 | Force SSL + HTTP/2
 # ==============================================================================
 services:
-  app:
-    image: ghcr.io/mainca123/personal-spending:latest
-    container_name: gon-app
+  backend:
+    image: ghcr.io/mainca123/personal-spending-backend:latest
+    container_name: gon-api
     restart: unless-stopped
     environment:
       NODE_ENV: production
-      PORT: 10000
+      HOST: 0.0.0.0
+      PORT: 3000
       APP_TIMEZONE: ${APP_TIMEZONE:-Asia/Ho_Chi_Minh}
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
       DB_POOL_MAX: ${DB_POOL_MAX:-10}
@@ -26,7 +27,8 @@ services:
       JWT_REFRESH_EXPIRES_DAYS: ${JWT_REFRESH_EXPIRES_DAYS:-14}
       COOKIE_SECURE: "true"
       COOKIE_SAME_SITE: lax
-      FRONTEND_URL: ${FRONTEND_URL:-https://gon.mainca-it.duckdns.org}
+      # Điền domain Cloudflare Pages (vd: https://gon.pages.dev)
+      FRONTEND_URL: ${FRONTEND_URL:?FRONTEND_URL is required}
       SEPAY_WEBHOOK_API_KEY: ${SEPAY_WEBHOOK_API_KEY:?SEPAY_WEBHOOK_API_KEY is required}
       SEPAY_DEFAULT_PREFIX: ${SEPAY_DEFAULT_PREFIX:-SEVQR}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
@@ -38,16 +40,10 @@ services:
       RATE_LIMIT_WEBHOOK_MAX: ${RATE_LIMIT_WEBHOOK_MAX:-60}
     networks:
       - web
-    healthcheck:
-      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:10000/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))\""]
-      interval: 30s
-      timeout: 5s
-      start_period: 20s
-      retries: 3
     deploy:
       resources:
         limits:
-          memory: 256M
+          memory: 180M
 
 networks:
   web:

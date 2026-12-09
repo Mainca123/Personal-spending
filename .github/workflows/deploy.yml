@@ -1,4 +1,4 @@
-name: Build & Auto-Deploy to VPS
+name: Build & Auto-Deploy Backend to VPS
 
 on:
   push:
@@ -10,7 +10,7 @@ permissions:
   packages: write
 
 jobs:
-  build-and-push:
+  build-backend:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -23,18 +23,15 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push Docker image
+      - name: Build and push Backend Docker image
         uses: docker/build-push-action@v6
         with:
-          context: .
-          file: ./Dockerfile
+          context: ./backend
+          file: ./backend/Dockerfile
           push: true
           tags: |
-            ghcr.io/${{ github.repository_owner }}/personal-spending:latest
-            ghcr.io/${{ github.repository_owner }}/personal-spending:${{ github.sha }}
-          build-args: |
-            VITE_APP_NAME=Gọn
-            VITE_API_BASE_URL=/api/v1
+            ghcr.io/${{ github.repository_owner }}/personal-spending-backend:latest
+            ghcr.io/${{ github.repository_owner }}/personal-spending-backend:${{ github.sha }}
 
       - name: Trigger Portainer Webhook (if configured)
         if: ${{ secrets.PORTAINER_WEBHOOK_URL != '' }}
