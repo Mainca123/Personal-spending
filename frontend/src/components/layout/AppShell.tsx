@@ -1,5 +1,5 @@
 import { useState, Suspense } from "react";
-import { NavLink, Outlet, Link } from "react-router-dom";
+import { NavLink, Outlet, Link, useLocation } from "react-router-dom";
 import {
   WalletCards,
   LayoutDashboard,
@@ -14,6 +14,7 @@ import {
   ChevronRight,
   Plus,
   Flame,
+  Mail,
 } from "lucide-react";
 import { useDeviceType } from "../../hooks/useDeviceType";
 import { useAuth } from "../../lib/api";
@@ -22,16 +23,22 @@ import { useTodayReflection, usePeriod } from "../../lib/data";
 import { Button } from "../ui";
 import { ExpenseForm } from "../../features/expenses/ExpenseForm";
 import { ReturnDialog } from "../../features/qr-scanner/ReturnDialog";
+
 const items = [
-  { to: "/", icon: LayoutDashboard, label: "Tổng quan" },
-  { to: "/expenses", icon: List, label: "Chi tiêu" },
-  { to: "/budgets", icon: ChartPie, label: "Ngân sách & danh mục" },
-  { to: "/qr", icon: ScanLine, label: "Quét QR" },
-  { to: "/banks", icon: Landmark, label: "Ngân hàng đã nối" },
-  { to: "/goals", icon: Target, label: "Mục tiêu" },
-  { to: "/reflections", icon: Heart, label: "Việc tốt" },
-  { to: "/settings", icon: Settings, label: "Cài đặt" },
+  { to: "/", icon: LayoutDashboard, label: "Tổng quan", title: "Tổng quan" },
+  { to: "/expenses", icon: List, label: "Chi tiêu", title: "Chi tiêu & giao dịch" },
+  { to: "/budgets", icon: ChartPie, label: "Ngân sách", title: "Ngân sách & danh mục" },
+  { to: "/qr", icon: ScanLine, label: "Quét QR", title: "Quét VietQR" },
+  { to: "/banks", icon: Landmark, label: "Ngân hàng", title: "Ngân hàng đã nối" },
+  { to: "/goals", icon: Target, label: "Mục tiêu", title: "Mục tiêu" },
+  { to: "/reflections", icon: Heart, label: "Việc tốt", title: "Việc tốt mỗi ngày" },
+  { to: "/settings", icon: Settings, label: "Cài đặt", title: "Cài đặt" },
 ];
+
+const financeItems = items.slice(0, 5);
+const growthItems = items.slice(5, 7);
+const settingsItem = items[7];
+
 function NavItem({ item }: { item: (typeof items)[number] }) {
   return (
     <NavLink
@@ -41,26 +48,42 @@ function NavItem({ item }: { item: (typeof items)[number] }) {
         (isActive ? "active " : "") + (item.to === "/qr" ? "scan" : "")
       }
     >
-      <item.icon size={20} />
+      <item.icon size={18} />
       <span>{item.label}</span>
     </NavLink>
   );
 }
+
 export function DesktopSidebar() {
   return (
     <aside className="sidebar">
       <Link className="brand" to="/">
-        <WalletCards />
-        {env.appName}
+        <span className="sidebar-mark">
+          <WalletCards size={18} />
+        </span>
+        <span>{env.appName}</span>
       </Link>
-      <nav>
-        {items.map((item) => (
-          <NavItem key={item.to} item={item} />
-        ))}
+      <nav className="sidebar-nav">
+        <div className="sidebar-group">
+          <span className="sidebar-section">Tài chính</span>
+          {financeItems.map((item) => (
+            <NavItem key={item.to} item={item} />
+          ))}
+        </div>
+        <div className="sidebar-group">
+          <span className="sidebar-section">Phát triển</span>
+          {growthItems.map((item) => (
+            <NavItem key={item.to} item={item} />
+          ))}
+        </div>
+        <div className="sidebar-bottom">
+          <NavItem item={settingsItem} />
+        </div>
       </nav>
     </aside>
   );
 }
+
 export function MobileBottomNav() {
   return (
     <nav className="bottom">
@@ -70,6 +93,7 @@ export function MobileBottomNav() {
     </nav>
   );
 }
+
 function Period() {
   const month = usePeriod((s) => s.month);
   function step(n: number) {
@@ -97,22 +121,31 @@ function Period() {
     </div>
   );
 }
+
 export default function AppShell() {
   const { mobile, desktop } = useDeviceType(),
     [add, setAdd] = useState(false),
-    user = useAuth((s) => s.session!.user);
+    user = useAuth((s) => s.session!.user),
+    { pathname } = useLocation();
   const reflection = useTodayReflection();
+  const currentTitle =
+    items.find((i) => (i.to === "/" ? pathname === "/" : pathname.startsWith(i.to)))
+      ?.title || env.appName;
+
   return (
     <div className={mobile ? "mobile" : desktop ? "desktop" : "tablet"}>
       {mobile ? <MobileBottomNav /> : <DesktopSidebar />}
       <div className="workspace">
         <header className="topbar">
-          <Period />
+          <div className="topbar-left">
+            {!mobile && <h1 className="topbar-title">{currentTitle}</h1>}
+            <Period />
+          </div>
           <div className="actions">
             {!mobile && (
               <>
                 <span className="streak">
-                  <Flame size={17} />
+                  <Flame size={16} />
                   {reflection.data
                     ? reflection.data.stats.currentStreak +
                       " ngày · " +
@@ -148,6 +181,14 @@ export default function AppShell() {
             <Outlet />
           </Suspense>
         </main>
+        <footer className="app-footer">
+          <span>
+            © {new Date().getFullYear()} {env.appName} · Bản quyền thuộc về Giàng Chính
+          </span>
+          <a href="mailto:chinh.gs2005@gmail.com">
+            <Mail size={14} /> Hỗ trợ: chinh.gs2005@gmail.com
+          </a>
+        </footer>
       </div>
       {add && <ExpenseForm close={() => setAdd(false)} />}
     </div>
