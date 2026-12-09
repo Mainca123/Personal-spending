@@ -11,6 +11,9 @@ import {
   type Account,
   type Transaction,
 } from "../../lib/types";
+const hours24 = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, "0"));
+const minutes60 = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, "0"));
+
 export function ExpenseForm({
   item,
   close,
@@ -22,14 +25,20 @@ export function ExpenseForm({
     banks = useData<Account[]>("/banks/accounts");
   const [amount, setAmount] = useState(item ? String(item.amount) : "");
   const user = useAuth((s) => s.session?.user.id);
+  const initialLocal = inputDate(item ? new Date(item.transactionDate) : new Date());
+  const [initialDate, initialTime] = initialLocal.split("T");
+  const [initialHour, initialMinute] = initialTime.split(":");
   const save = useWrite((f: FormData) => {
+    const datePart = String(f.get("datePart"));
+    const hour = String(f.get("hour")).padStart(2, "0");
+    const minute = String(f.get("minute")).padStart(2, "0");
     const body = {
       amount: Number(amount),
       direction: "out" as const,
       categoryId: f.get("categoryId"),
       bankAccountId: f.get("bankAccountId") || (item ? null : undefined),
       description: f.get("description"),
-      transactionDate: new Date(String(f.get("date"))).toISOString(),
+      transactionDate: new Date(`${datePart}T${hour}:${minute}`).toISOString(),
     };
     return item
       ? apiClient.patch<Transaction>("/transactions/" + item.id, body)
@@ -93,15 +102,41 @@ export function ExpenseForm({
           />
         </label>
         <label>
-          Ngày giờ
-          <input
-            name="date"
-            type="datetime-local"
-            required
-            defaultValue={inputDate(
-              item ? new Date(item.transactionDate) : new Date(),
-            )}
-          />
+          Ngày giờ (24h)
+          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <input
+              name="datePart"
+              type="date"
+              required
+              defaultValue={initialDate}
+              style={{ flex: 1, minWidth: 0 }}
+            />
+            <select
+              name="hour"
+              aria-label="Giờ (24h)"
+              defaultValue={initialHour}
+              style={{ width: 72, flex: "none" }}
+            >
+              {hours24.map((h) => (
+                <option key={h} value={h}>
+                  {h}
+                </option>
+              ))}
+            </select>
+            <span aria-hidden="true" style={{ fontWeight: 600 }}>:</span>
+            <select
+              name="minute"
+              aria-label="Phút"
+              defaultValue={initialMinute}
+              style={{ width: 72, flex: "none" }}
+            >
+              {minutes60.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
+          </div>
         </label>
         <ErrorText
           error={save.error || remove.error || cats.error || banks.error}

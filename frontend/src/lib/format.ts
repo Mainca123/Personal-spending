@@ -20,6 +20,7 @@ export const dateTime = (s: string) =>
   new Date(s).toLocaleString("vi-VN", {
     dateStyle: "short",
     timeStyle: "short",
+    hour12: false,
     timeZone: env.timezone,
   });
 // datetime-local uses the device timezone, paired with new Date(value) on submit.
