@@ -49,6 +49,8 @@ services:
         sync: false
       - key: SEPAY_DEFAULT_PREFIX
         value: SEVQR
+      - key: GOOGLE_CLIENT_ID
+        sync: false
       - key: CACHE_MAX_ITEMS
         value: "500"
       - key: CACHE_DASHBOARD_TTL_MS

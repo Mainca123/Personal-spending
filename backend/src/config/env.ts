@@ -30,6 +30,7 @@ const config = z
     JWT_REFRESH_SECRET: secret,
     JWT_ACCESS_EXPIRES_IN: z.string().regex(/^\d+[smhd]$/),
     JWT_REFRESH_EXPIRES_DAYS: positive,
+    GOOGLE_CLIENT_ID: z.string().trim().optional().default(""),
     COOKIE_SECURE: flag,
     COOKIE_SAME_SITE: z.enum(["lax", "strict", "none"]),
     FRONTEND_URL: z

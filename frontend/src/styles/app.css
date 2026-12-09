@@ -1054,6 +1054,30 @@ article.tx.tx-cancelled {
 .auth-panel form {
   margin: 15px 0;
 }
+.auth-google {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--quiet);
+  font-size: 0.875rem;
+}
+.auth-divider::before,
+.auth-divider::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--edge);
+}
+.auth-google-button {
+  width: 100%;
+  min-width: 0;
+  max-width: 400px;
+  justify-self: center;
+}
 .tablet .sidebar {
   width: 190px;
 }

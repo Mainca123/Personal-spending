@@ -1,8 +1,8 @@
-import { beforeAll, afterAll, it, expect } from "vitest";
+import { beforeAll, afterAll, it, expect, vi } from "vitest";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { createServer } from "node:net";
-import { randomBytes } from "node:crypto";
+import { generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import EmbeddedPostgres from "embedded-postgres";
@@ -12,6 +12,30 @@ import type { FastifyInstance, HTTPMethods } from "fastify";
 let pg: EmbeddedPostgres, app: FastifyInstance;
 let stopDatabase: (() => Promise<void>) | undefined;
 let token: string, other: string, category: string, account: string;
+const googleClientId = "test-client.apps.googleusercontent.com";
+const googleKey = generateKeyPairSync("rsa", { modulusLength: 2048 });
+const googleJwk = { ...googleKey.publicKey.export({ format: "jwk" }), kid: "test-key" };
+const fetchKeys = vi.fn(async () => Response.json({ keys: [googleJwk] }));
+
+function googleCredential(claims: Record<string, unknown> = {}, header = { alg: "RS256", kid: googleJwk.kid }) {
+  const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const payload = encode({
+    iss: "https://accounts.google.com",
+    aud: googleClientId,
+    exp: Math.floor(Date.now() / 1000) + 300,
+    email: "GoogleUser@example.com",
+    email_verified: true,
+    ...claims,
+  });
+  const data = encode(header) + "." + payload;
+  return data + "." + sign("RSA-SHA256", Buffer.from(data), googleKey.privateKey).toString("base64url");
+}
+const googleLogin = (credential: string) => app.inject({
+  method: "POST",
+  url: "/api/v1/auth/google",
+  remoteAddress: "192.0.2.51",
+  payload: { credential },
+});
 async function call(
   method: HTTPMethods,
   path: string,
@@ -89,6 +113,7 @@ beforeAll(async () => {
   Object.assign(process.env, dotenv.parse(await readFile(".env.example")), {
     NODE_ENV: "test",
     RATE_LIMIT_AUTH_MAX: "40",
+    GOOGLE_CLIENT_ID: googleClientId,
     DATABASE_URL:
       "postgresql://postgres:" + password + "@127.0.0.1:" + port + "/postgres",
   });
@@ -99,7 +124,10 @@ beforeAll(async () => {
       { stdio: "pipe" },
     );
   }
-  app = await (await import("../src/app.js")).buildApp();
+  const { createGoogleTokenVerifier } = await import("../src/modules/auth/google.js");
+  app = await (await import("../src/app.js")).buildApp({
+    verifyGoogleIdToken: createGoogleTokenVerifier(fetchKeys),
+  });
   for (const email of ["owner@example.com", "other@example.com"]) {
     const session = await data(
       "POST",
@@ -131,6 +159,104 @@ afterAll(async () => {
   }
   await stopDatabase?.();
 }, 30000);
+it("reports Google availability publicly and returns 503 when disabled", async () => {
+  const providers = () => data("GET", "/auth/providers", undefined, "");
+  expect(await providers()).toEqual({ googleEnabled: true, googleClientId });
+  const { env } = await import("../src/config/env.js");
+  env.GOOGLE_CLIENT_ID = "";
+  try {
+    expect(await providers()).toEqual({ googleEnabled: false, googleClientId: null });
+    const res = await googleLogin("short");
+    expect(res.statusCode).toBe(503);
+    expect(res.json().error).toEqual({
+      code: "GOOGLE_AUTH_DISABLED", message: "Đăng nhập Google chưa được cấu hình.",
+    });
+  } finally {
+    env.GOOGLE_CLIENT_ID = googleClientId;
+  }
+});
+
+it("registers a Google user once with defaults and issues standard sessions", async () => {
+  const credential = googleCredential();
+  const sessions = await Promise.all([googleLogin(credential), googleLogin(credential)]);
+  for (const res of sessions) {
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.cookies[0]).toMatchObject({ name: "refresh_token", httpOnly: true });
+  }
+  const { user, accessToken } = sessions[0].json().data;
+  expect(user).toEqual({
+    id: expect.any(String), email: "googleuser@example.com", fullName: "GoogleUser",
+    role: "user", timezone: process.env.APP_TIMEZONE,
+  });
+  expect(sessions[1].json().data.user).toEqual(user);
+  expect(await data("GET", "/auth/me", undefined, accessToken)).toEqual(user);
+  const categories = await data("GET", "/categories", undefined, accessToken);
+  expect(categories).toHaveLength(8);
+  expect(categories.every((c: { isDefault: boolean }) => c.isDefault)).toBe(true);
+  const { pool } = await import("../src/config/db.js");
+  expect((await pool.query("SELECT 1 FROM user_reflection_stats WHERE user_id=$1", [user.id])).rowCount).toBe(1);
+  expect((await refresh(sessions[0].cookies[0].value)).statusCode).toBe(200);
+  expect(fetchKeys).toHaveBeenCalledTimes(1);
+});
+
+it("signs an existing password user in with Google and preserves their profile", async () => {
+  const user = await data("GET", "/auth/me");
+  const res = await googleLogin(googleCredential({
+    email: user.email.toUpperCase(), name: "Google Profile", iss: "accounts.google.com",
+  }));
+  expect(res.statusCode).toBe(200);
+  expect(res.json().data.user).toEqual(user);
+});
+
+it("rejects malformed credentials, invalid signatures and invalid Google claims", async () => {
+  expect((await googleLogin("short")).statusCode).toBe(400);
+  const valid = googleCredential();
+  for (const credential of [
+    "this is not a valid ID token", valid.split(".").slice(0, 2).join(".") + ".AA",
+    googleCredential({}, { alg: "HS256", kid: googleJwk.kid }),
+    googleCredential({}, { alg: "RS256", kid: "unknown" }),
+    ...[{ exp: 1 }, { aud: "another-client" }, { iss: "another-issuer" },
+      { email: "" }, { email_verified: false }, { email_verified: "true" }].map((claims) => googleCredential(claims)),
+  ]) {
+    const res = await googleLogin(credential);
+    expect(res.statusCode, res.body).toBe(401);
+    expect(res.cookies).toHaveLength(0);
+  }
+});
+
+it("refreshes Google keys on rotation and honors the published or default cache lifetime", async () => {
+  const { createGoogleTokenVerifier } = await import("../src/modules/auth/google.js");
+  let kid = googleJwk.kid;
+  let headers: Record<string, string> = { "Cache-Control": "public, max-age=10" };
+  const fetchJwks = vi.fn(async () => Response.json({ keys: [{ ...googleJwk, kid }] }, { headers }));
+  const verify = createGoogleTokenVerifier(fetchJwks);
+  const credential = () => googleCredential({ name: "Test User" }, { alg: "RS256", kid });
+  const start = Date.now();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+  try {
+    await verify(credential());
+    clock.mockReturnValue(start + 9999);
+    await verify(credential());
+    expect(fetchJwks).toHaveBeenCalledTimes(1);
+    clock.mockReturnValue(start + 10000);
+    await verify(credential());
+    expect(fetchJwks).toHaveBeenCalledTimes(2);
+
+    kid = "rotated-key";
+    headers = {};
+    expect(await verify(credential())).toEqual({ email: "googleuser@example.com", fullName: "Test User" });
+    expect(fetchJwks).toHaveBeenCalledTimes(3);
+    clock.mockReturnValue(start + 10000 + 3599999);
+    await verify(credential());
+    expect(fetchJwks).toHaveBeenCalledTimes(3);
+    clock.mockReturnValue(start + 10000 + 3600000);
+    await verify(credential());
+    expect(fetchJwks).toHaveBeenCalledTimes(4);
+  } finally {
+    clock.mockRestore();
+  }
+});
+
 it("connects to PostgreSQL and rotates and revokes refresh cookies", async () => {
   expect((await app.inject("/health")).json()).toEqual({
     success: true,
@@ -705,6 +831,7 @@ it("blocks login, refresh and existing access tokens while locked, and keeps old
   expect(matches).toEqual([expect.objectContaining({ id: user.id, isLocked: true })]);
   for (const res of [
     await login(email, password),
+    await googleLogin(googleCredential({ email })),
     await refresh(first.cookies[0].value),
     await call("GET", "/auth/me", undefined, accessToken),
     await call("GET", "/categories", undefined, accessToken),
@@ -779,6 +906,13 @@ it("applies the public auth rate limit to forgot-password requests", async () =>
     expect((await forgot()).statusCode).toBe(200);
   }
   expect((await forgot()).statusCode).toBe(429);
+  const google = await app.inject({
+    method: "POST",
+    url: "/api/v1/auth/google",
+    remoteAddress: "192.0.2.50",
+    payload: { credential: googleCredential() },
+  });
+  expect(google.statusCode).toBe(429);
 });
 
 it("refreshes warmed stats, budgets and expense lists immediately after committed writes", async () => {

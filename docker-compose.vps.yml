@@ -1,60 +1,35 @@
 # ==============================================================================
-# Docker Compose dành cho Azure VPS (Portainer + Nginx Proxy Manager)
-# - Gắn container `chitieu-web` vào external network `web` (không mở port ra ngoài)
-# - Trên Nginx Proxy Manager: tạo Proxy Host -> chitieu.mainca-it.duckdns.org
-#   Forward Hostname: chitieu-web | Forward Port: 80 | Force SSL + HTTP/2
-# - Điền các biến môi trường trong Portainer Stack Environment Variables
+# Docker Compose tối ưu cho Azure VPS 1 GiB RAM (Portainer + Nginx Proxy Manager)
+# - Dùng image đã build sẵn bởi GitHub Actions (không tốn RAM build trên VPS!)
+# - Kết nối trực tiếp TiDB Cloud PostgreSQL (hoặc Azure PostgreSQL Flexible Server)
+# - Gắn vào external network `web` (không mở port ra ngoài)
+# - Trên Nginx Proxy Manager:
+#     Domain: gon.mainca-it.duckdns.org (hoặc chitieu.mainca-it.duckdns.org)
+#     Forward Hostname: gon-app | Forward Port: 10000 | Force SSL + HTTP/2
 # ==============================================================================
 services:
-  postgres:
-    image: postgres:16-alpine
-    container_name: chitieu-postgres
+  app:
+    image: ghcr.io/mainca123/personal-spending:latest
+    container_name: gon-app
     restart: unless-stopped
-    environment:
-      POSTGRES_USER: ${POSTGRES_USER:-chitieu}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
-      POSTGRES_DB: ${POSTGRES_DB:-quanlychitieu}
-    volumes:
-      - chitieu_pg_data:/var/lib/postgresql/data
-    networks:
-      - internal
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-chitieu} -d ${POSTGRES_DB:-quanlychitieu}"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-    deploy:
-      resources:
-        limits:
-          memory: 200M
-
-  backend:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
-    container_name: chitieu-backend
-    restart: unless-stopped
-    depends_on:
-      postgres:
-        condition: service_healthy
     environment:
       NODE_ENV: production
-      HOST: 0.0.0.0
-      PORT: 3000
+      PORT: 10000
       APP_TIMEZONE: ${APP_TIMEZONE:-Asia/Ho_Chi_Minh}
-      DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER:-chitieu}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-quanlychitieu}}
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
       DB_POOL_MAX: ${DB_POOL_MAX:-10}
       DB_POOL_IDLE_TIMEOUT_MS: ${DB_POOL_IDLE_TIMEOUT_MS:-30000}
-      DB_SSL: ${DB_SSL:-false}
+      DB_SSL: ${DB_SSL:-true}
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET is required}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?JWT_REFRESH_SECRET is required}
       JWT_ACCESS_EXPIRES_IN: ${JWT_ACCESS_EXPIRES_IN:-15m}
       JWT_REFRESH_EXPIRES_DAYS: ${JWT_REFRESH_EXPIRES_DAYS:-14}
       COOKIE_SECURE: "true"
       COOKIE_SAME_SITE: lax
-      FRONTEND_URL: ${FRONTEND_URL:-https://chitieu.mainca-it.duckdns.org}
+      FRONTEND_URL: ${FRONTEND_URL:-https://gon.mainca-it.duckdns.org}
       SEPAY_WEBHOOK_API_KEY: ${SEPAY_WEBHOOK_API_KEY:?SEPAY_WEBHOOK_API_KEY is required}
       SEPAY_DEFAULT_PREFIX: ${SEPAY_DEFAULT_PREFIX:-SEVQR}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       CACHE_MAX_ITEMS: ${CACHE_MAX_ITEMS:-500}
       CACHE_DASHBOARD_TTL_MS: ${CACHE_DASHBOARD_TTL_MS:-45000}
       CACHE_BANK_TTL_MS: ${CACHE_BANK_TTL_MS:-86400000}
@@ -62,38 +37,18 @@ services:
       RATE_LIMIT_API_MAX: ${RATE_LIMIT_API_MAX:-120}
       RATE_LIMIT_WEBHOOK_MAX: ${RATE_LIMIT_WEBHOOK_MAX:-60}
     networks:
-      - internal
-    deploy:
-      resources:
-        limits:
-          memory: 200M
-
-  frontend:
-    build:
-      context: ./frontend
-      dockerfile: Dockerfile
-      args:
-        VITE_API_BASE_URL: /api/v1
-        VITE_APP_NAME: ${VITE_APP_NAME:-Quản Lý Chi Tiêu}
-        VITE_DEFAULT_TIMEZONE: ${APP_TIMEZONE:-Asia/Ho_Chi_Minh}
-    container_name: chitieu-web
-    restart: unless-stopped
-    depends_on:
-      backend:
-        condition: service_healthy
-    networks:
-      - internal
       - web
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:10000/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))\""]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
     deploy:
       resources:
         limits:
-          memory: 48M
-
-volumes:
-  chitieu_pg_data:
+          memory: 256M
 
 networks:
-  internal:
-    driver: bridge
   web:
     external: true

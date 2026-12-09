@@ -1,12 +1,12 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, useEffect } from "react";
 import { Routes, Route, Navigate } from "react-router-dom";
-import { refresh, useAuth, ApiError } from "./lib/api";
+import { refresh, useAuth } from "./lib/api";
 import { client } from "./lib/data";
 import { Toast } from "./components/ui";
 import AppShell from "./components/layout/AppShell";
-const AuthPage = lazy(() => import("./features/auth/AuthPage"));
+import AuthPage from "./features/auth/AuthPage";
+import AdminPage from "./features/admin/AdminPage";
 const SettingsPage = lazy(() => import("./features/auth/SettingsPage"));
-const AdminPage = lazy(() => import("./features/admin/AdminPage"));
 const Dashboard = lazy(() => import("./features/dashboard/DashboardPage"));
 const Expenses = lazy(() => import("./features/expenses/ExpensesPage"));
 const Banks = lazy(() => import("./features/banks/BanksPage"));
@@ -17,46 +17,20 @@ const Reflections = lazy(
   () => import("./features/reflections/ReflectionsPage"),
 );
 function ProtectedRoute() {
-  const session = useAuth((s) => s.session),
-    [ready, setReady] = useState(false),
-    [error, setError] = useState<Error | null>(null),
-    [attempt, setAttempt] = useState(0);
+  const session = useAuth((s) => s.session);
   useEffect(() => {
-    let active = true;
-    refresh()
-      .catch((e) => {
-        if (active && !(e instanceof ApiError && e.status === 401)) setError(e);
-      })
-      .finally(() => {
-        if (active) setReady(true);
-      });
-    return () => {
-      active = false;
-    };
-  }, [attempt]);
-  if (!ready) return <p className="splash">Đang kiểm tra phiên đăng nhập…</p>;
-  if (!session) {
-    return (
-      <Suspense fallback={<p className="splash">Đang tải…</p>}>
-        <AuthPage
-          sessionError={error}
-          retry={() => {
-            setError(null);
-            setReady(false);
-            setAttempt(attempt + 1);
-          }}
-        />
-      </Suspense>
-    );
-  }
+    if (session && !session.accessToken) {
+      // Protected queries share this refresh and surface transient failures.
+      void refresh().catch(() => undefined);
+    }
+  }, [session]);
+  if (!session) return <AuthPage />;
   if (session.user.role === "admin") {
     return (
-      <Suspense fallback={<p className="splash">Đang tải…</p>}>
-        <Routes>
-          <Route path="/admin" element={<AdminPage key={session.user.id} />} />
-          <Route path="*" element={<Navigate to="/admin" replace />} />
-        </Routes>
-      </Suspense>
+      <Routes>
+        <Route path="/admin" element={<AdminPage key={session.user.id} />} />
+        <Route path="*" element={<Navigate to="/admin" replace />} />
+      </Routes>
     );
   }
   return (

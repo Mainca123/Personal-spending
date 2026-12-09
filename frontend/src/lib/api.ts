@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { z } from "zod";
 import { env } from "./env";
 import type { User } from "./types";
 interface Session {
@@ -9,9 +10,42 @@ interface Envelope<T> {
   data: T;
   meta?: { page: number; limit: number; total: number };
 }
+const hintKey = "gon_user_hint";
+const userHint = z.object({
+  id: z.string().min(1),
+  email: z.string(),
+  fullName: z.string(),
+  role: z.enum(["user", "admin"]),
+});
+
+function initialSession(): Session | null {
+  try {
+    const raw = localStorage.getItem(hintKey);
+    if (raw === null) return null;
+    const user = userHint.parse(JSON.parse(raw));
+    return { accessToken: "", user };
+  } catch {
+    return null;
+  }
+}
+
 export const useAuth = create<{ session: Session | null }>(() => ({
-  session: null,
+  session: initialSession(),
 }));
+
+function setSession(session: Session | null) {
+  try {
+    if (session) {
+      const { id, email, fullName, role } = session.user;
+      localStorage.setItem(hintKey, JSON.stringify({ id, email, fullName, role }));
+    } else {
+      localStorage.removeItem(hintKey);
+    }
+  } catch {
+    // Authentication still works in memory when browser storage is unavailable.
+  }
+  useAuth.setState({ session });
+}
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -59,24 +93,37 @@ async function send<T>(
 }
 let refreshing: Promise<Session> | undefined;
 export function refresh() {
-  if (!refreshing)
+  if (!refreshing) {
+    const before = useAuth.getState().session;
     refreshing = send<Session>("/auth/refresh", "POST")
       .then(({ data }) => {
-        useAuth.setState({ session: data });
+        if (useAuth.getState().session !== before)
+          throw new Error("Phiên đăng nhập đã thay đổi.");
+        setSession(data);
         return data;
       })
       .catch((e) => {
-        if (e.status === 401 || e.status === 403)
-          useAuth.setState({ session: null });
+        if (
+          (e.status === 401 || e.status === 403) &&
+          useAuth.getState().session === before
+        )
+          setSession(null);
         throw e;
       })
       .finally(() => {
         refreshing = undefined;
       });
+  }
   return refreshing;
 }
 async function request<T>(path: string, method = "GET", body?: unknown) {
-  const before = useAuth.getState().session;
+  let before = useAuth.getState().session;
+  if (before && !before.accessToken) {
+    const next = await refresh();
+    if (next.user.id !== before.user.id)
+      throw new Error("Phiên đăng nhập đã thay đổi.");
+    before = next;
+  }
   try {
     return await send<T>(path, method, body, before?.accessToken);
   } catch (e) {
@@ -111,11 +158,19 @@ export async function authenticate(register: boolean, body: unknown) {
     register ? "/auth/register" : "/auth/login",
     body,
   );
-  useAuth.setState({ session });
+  setSession(session);
+}
+export async function authenticateWithGoogle(credential: string) {
+  const session = await apiClient.post<Session>("/auth/google", { credential });
+  setSession(session);
 }
 export async function logout() {
   // Let cookie rotation finish before revoking the active refresh token.
   if (refreshing) await refreshing.catch(() => undefined);
-  await apiClient.post("/auth/logout");
-  useAuth.setState({ session: null });
+  try {
+    const token = useAuth.getState().session?.accessToken;
+    await send("/auth/logout", "POST", undefined, token);
+  } finally {
+    setSession(null);
+  }
 }

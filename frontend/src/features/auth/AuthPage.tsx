@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
   WalletCards,
@@ -8,24 +8,132 @@ import {
   Sparkles,
 } from "lucide-react";
 import { z } from "zod";
-import { useMutation } from "@tanstack/react-query";
-import { apiClient, authenticate } from "../../lib/api";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { apiClient, authenticate, authenticateWithGoogle } from "../../lib/api";
 import { env } from "../../lib/env";
 import { AdaptiveDialog, Button, ErrorText } from "../../components/ui";
 import { PasswordInput } from "../../components/ui/PasswordInput";
-export default function AuthPage({
-  sessionError,
-  retry,
+interface GoogleIdentity {
+  initialize(options: {
+    client_id: string;
+    callback: (response: { credential: string }) => void;
+  }): void;
+  renderButton(
+    container: HTMLElement,
+    options: {
+      theme: "outline";
+      size: "large";
+      width: number;
+      text: "continue_with";
+      shape: "pill";
+      locale: "vi";
+    },
+  ): void;
+}
+
+declare global {
+  interface Window {
+    google?: { accounts: { id: GoogleIdentity } };
+  }
+}
+
+let googleScript: Promise<GoogleIdentity> | undefined;
+function loadGoogleIdentity() {
+  const identity = window.google?.accounts?.id;
+  if (identity) return Promise.resolve(identity);
+  return googleScript ??= new Promise<GoogleIdentity>((resolve, reject) => {
+    const script = document.createElement("script");
+    function fail() {
+      googleScript = undefined;
+      script.remove();
+      reject(new Error("Không tải được nút đăng nhập Google. Vui lòng tải lại trang."));
+    }
+    script.src = "https://accounts.google.com/gsi/client";
+    script.async = true;
+    script.onload = () => {
+      const id = window.google?.accounts?.id;
+      if (id) resolve(id);
+      else fail();
+    };
+    script.onerror = fail;
+    document.head.append(script);
+  });
+}
+
+function GoogleButton({
+  clientId,
+  onCredential,
 }: {
-  sessionError: Error | null;
-  retry: () => void;
+  clientId: string;
+  onCredential: (credential: string) => void;
 }) {
+  const container = useRef<HTMLDivElement>(null);
+  const [error, setError] = useState<Error | null>(null);
+  useEffect(() => {
+    const target = container.current!;
+    let active = true;
+    let observer: ResizeObserver | undefined;
+    loadGoogleIdentity().then((id) => {
+      if (!active) return;
+      id.initialize({
+        client_id: clientId,
+        callback: ({ credential }) => {
+          if (active) onCredential(credential);
+        },
+      });
+      let previousWidth = 0;
+      function render() {
+        const width = Math.min(target.clientWidth, 400);
+        if (width === previousWidth) return;
+        previousWidth = width;
+        target.replaceChildren();
+        id.renderButton(target, {
+          theme: "outline",
+          size: "large",
+          width,
+          text: "continue_with",
+          shape: "pill",
+          locale: "vi",
+        });
+      }
+      render();
+      observer = new ResizeObserver(render);
+      observer.observe(target);
+    }).catch((e: Error) => {
+      if (active) setError(e);
+    });
+    return () => {
+      active = false;
+      observer?.disconnect();
+      target.replaceChildren();
+    };
+  }, [clientId, onCredential]);
+  return (
+    <>
+      <div className="auth-divider">hoặc</div>
+      <div ref={container} className="auth-google-button" />
+      <ErrorText error={error} />
+    </>
+  );
+}
+
+export default function AuthPage() {
   const [register, setRegister] = useState(false);
   const [forgot, setForgot] = useState(false);
   const [error, setError] = useState("");
   const mutation = useMutation({
     mutationFn: (body: unknown) => authenticate(register, body),
   });
+  const providers = useQuery({
+    queryKey: ["auth", "providers"],
+    queryFn: () =>
+      apiClient.get<{ googleEnabled: boolean; googleClientId?: string }>(
+        "/auth/providers",
+      ),
+    staleTime: 5 * 60_000,
+  });
+  const google = useMutation({ mutationFn: authenticateWithGoogle });
+  const busy = mutation.isPending || google.isPending;
   return (
     <main className="auth">
       <aside className="auth-art">
@@ -96,12 +204,6 @@ export default function AuthPage({
       </aside>
       <section className="auth-panel">
         <h1>{register ? "Tạo tài khoản" : "Đăng nhập"}</h1>
-        {sessionError && (
-          <div className="notice warning" role="alert">
-            Chưa khôi phục được phiên đăng nhập. {sessionError.message}
-            <Button onClick={retry}>Thử lại</Button>
-          </div>
-        )}
         <p className="muted">
           {register
             ? "Tạo không gian Gọn của riêng bạn trong vài giây."
@@ -111,6 +213,7 @@ export default function AuthPage({
           key={register ? "register" : "login"}
           onSubmit={(e) => {
             e.preventDefault();
+            if (busy) return;
             const values = Object.fromEntries(new FormData(e.currentTarget));
             const schema = z.object({
               email: register
@@ -172,7 +275,7 @@ export default function AuthPage({
           <Button
             type="submit"
             className="primary"
-            disabled={mutation.isPending}
+            disabled={busy}
           >
             {mutation.isPending
               ? "Đang xử lý…"
@@ -182,10 +285,20 @@ export default function AuthPage({
             <ArrowRight size={17} />
           </Button>
         </form>
+        <ErrorText error={providers.error} />
+        {providers.data?.googleEnabled && providers.data.googleClientId && (
+          <div className="auth-google" inert={busy}>
+            <GoogleButton
+              clientId={providers.data.googleClientId}
+              onCredential={google.mutate}
+            />
+            <ErrorText error={google.error} />
+          </div>
+        )}
         {!register && (
           <Button
             className="link"
-            disabled={mutation.isPending}
+            disabled={busy}
             onClick={() => setForgot(true)}
           >
             Quên mật khẩu?
@@ -193,11 +306,12 @@ export default function AuthPage({
         )}
         <Button
           className="link"
-          disabled={mutation.isPending}
+          disabled={busy}
           onClick={() => {
             setRegister(!register);
             setError("");
             mutation.reset();
+            google.reset();
           }}
         >
           {register

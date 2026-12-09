@@ -11,6 +11,7 @@ import { db, pool } from "./config/db.js";
 import { users } from "./db/schema.js";
 import { ApiError, uid, ok, required } from "./utils/api.js";
 import { authRoutes, publicUser, requireUnlocked } from "./modules/auth/index.js";
+import type { GoogleTokenVerifier } from "./modules/auth/google.js";
 import { adminRoutes } from "./modules/admin/index.js";
 import { bankRoutes, catalogRoute } from "./modules/banks/index.js";
 import { categoryRoutes } from "./modules/categories/index.js";
@@ -21,7 +22,9 @@ import { webhookRoutes } from "./modules/webhooks/index.js";
 import { goalRoutes } from "./modules/goals/index.js";
 import { reflectionRoutes } from "./modules/reflections/index.js";
 
-export async function buildApp() {
+export async function buildApp(
+  { verifyGoogleIdToken }: { verifyGoogleIdToken?: GoogleTokenVerifier } = {},
+) {
   const app = Fastify({
     logger: env.NODE_ENV !== "test",
     bodyLimit: 65536,
@@ -186,7 +189,7 @@ export async function buildApp() {
   webhookRoutes(app);
   await app.register(
     async (api) => {
-      authRoutes(api);
+      authRoutes(api, verifyGoogleIdToken);
       await api.register(adminRoutes, { prefix: "/admin" });
       catalogRoute(api);
       await api.register(async (personal) => {

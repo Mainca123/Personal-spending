@@ -12,6 +12,7 @@ import {
 } from "../../db/schema.js";
 import { adminEmail, initializeUser } from "../../db/user-defaults.js";
 import { ApiError, ok, label, uid } from "../../utils/api.js";
+import { createGoogleTokenVerifier } from "./google.js";
 import {
   hashPassword,
   newPasswordSchema,
@@ -72,7 +73,7 @@ async function issue(
   });
   return { user, token, maxAge };
 }
-export function authRoutes(app: FastifyInstance) {
+export function authRoutes(app: FastifyInstance, verifyGoogleIdToken = createGoogleTokenVerifier()) {
   const send = (
     reply: FastifyReply,
     session: Awaited<ReturnType<typeof issue>>,
@@ -86,6 +87,43 @@ export function authRoutes(app: FastifyInstance) {
       accessToken: app.jwt.sign({ id: session.user.id }),
     });
   };
+  app.get("/auth/providers", async () => ok({
+    googleEnabled: Boolean(env.GOOGLE_CLIENT_ID),
+    googleClientId: env.GOOGLE_CLIENT_ID || null,
+  }));
+  app.post("/auth/google", async (req, reply) => {
+    if (!env.GOOGLE_CLIENT_ID)
+      throw new ApiError(503, "GOOGLE_AUTH_DISABLED", "Đăng nhập Google chưa được cấu hình.");
+    const { credential } = z.strictObject({ credential: z.string().min(20) }).parse(req.body);
+    const { email, fullName } = await verifyGoogleIdToken(credential);
+    const session = await db.transaction(async (tx) => {
+      const findUser = () => tx
+        .select({ user: publicUser, isLocked: users.isLocked })
+        .from(users)
+        .where(eq(users.email, email))
+        .for("share");
+      let [record] = await findUser();
+      if (!record) {
+        const [created] = await tx.insert(users).values({
+          email,
+          fullName: Array.from(fullName).slice(0, 120).join(""),
+          passwordHash: await hashPassword(randomBytes(32).toString("base64url")),
+          timezone: env.APP_TIMEZONE,
+          role: "user",
+        }).onConflictDoNothing({ target: users.email }).returning(publicUser);
+        if (created) {
+          await initializeUser(tx, created.id);
+          return issue(tx, created);
+        }
+        // A concurrent registration committed while our insert waited.
+        [record] = await findUser();
+        if (!record) throw invalid();
+      }
+      requireUnlocked(record.isLocked);
+      return issue(tx, record.user);
+    });
+    return send(reply, session);
+  });
   app.post("/auth/register", async (req, reply) => {
     const { email, password, fullName } = z
       .strictObject({
