@@ -183,7 +183,7 @@ export default function AppShell() {
         </main>
         <footer className="app-footer">
           <span>
-            © {new Date().getFullYear()} {env.appName} · Bản quyền thuộc về Giàng Chính
+            © {new Date().getFullYear()} {env.appName} · MainCa Studio
           </span>
           <a href="mailto:chinh.gs2005@gmail.com">
             <Mail size={14} /> Hỗ trợ: chinh.gs2005@gmail.com
