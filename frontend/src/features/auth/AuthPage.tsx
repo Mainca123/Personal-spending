@@ -24,7 +24,7 @@ interface GoogleIdentity {
       theme: "outline";
       size: "large";
       width: number;
-      text: "continue_with";
+      text: "signin_with";
       shape: "pill";
       locale: "vi";
     },
@@ -91,7 +91,7 @@ function GoogleButton({
           theme: "outline",
           size: "large",
           width,
-          text: "continue_with",
+          text: "signin_with",
           shape: "pill",
           locale: "vi",
         });
