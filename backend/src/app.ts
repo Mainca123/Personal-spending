@@ -16,7 +16,6 @@ import { adminRoutes } from "./modules/admin/index.js";
 import { bankRoutes, catalogRoute } from "./modules/banks/index.js";
 import { categoryRoutes } from "./modules/categories/index.js";
 import { budgetRoutes } from "./modules/budgets/index.js";
-import { savingsRoutes } from "./modules/savings/index.js";
 import { transactionRoutes } from "./modules/transactions/index.js";
 import { statsRoutes } from "./modules/stats/index.js";
 import { webhookRoutes } from "./modules/webhooks/index.js";
@@ -46,7 +45,6 @@ export async function buildApp(
   const queryRoutes = new Set([
     "/api/v1/admin/users",
     "/api/v1/budgets",
-    "/api/v1/savings",
     "/api/v1/stats/overview",
     "/api/v1/transactions",
     "/api/v1/goals",
@@ -58,9 +56,7 @@ export async function buildApp(
   app.addHook("preValidation", async (req) => {
     const route = req.routeOptions.url;
     if (!route || req.method === "OPTIONS") return;
-    const acceptsQuery =
-      (["GET", "HEAD"].includes(req.method) && queryRoutes.has(route)) ||
-      (req.method === "DELETE" && route === "/api/v1/savings/target");
+    const acceptsQuery = ["GET", "HEAD"].includes(req.method) && queryRoutes.has(route);
     if (!acceptsQuery)
       empty.parse(req.query);
     if (
@@ -205,7 +201,6 @@ export async function buildApp(
         bankRoutes(personal);
         categoryRoutes(personal);
         budgetRoutes(personal);
-        savingsRoutes(personal);
         transactionRoutes(personal);
         statsRoutes(personal);
         goalRoutes(personal);

@@ -10,17 +10,17 @@ import {
   Tags,
   PiggyBank,
 } from "lucide-react";
-import { Card, Empty, ErrorText, ProgressBar } from "../../components/ui";
+import { Card, Empty, ErrorText } from "../../components/ui";
 import {
   useData,
   usePeriod,
-  useSavings,
   useGoalSummary,
   useTodayReflection,
 } from "../../lib/data";
 import { dateTime, money } from "../../lib/format";
 import type { Overview, Transaction } from "../../lib/types";
 import { BudgetMeter } from "../budgets/BudgetMeter";
+import { BudgetReminder } from "../budgets/BudgetReminder";
 const Charts = lazy(() => import("../../components/FinanceCharts"));
 const TodayGoalsWidget = lazy(() =>
   import("./widgets/TodayGoalsWidget").then((m) => ({
@@ -37,7 +37,6 @@ export default function DashboardPage() {
     stats = useData<Overview>("/stats/overview?month=" + month);
   const goals = useGoalSummary(month),
     reflection = useTodayReflection();
-  const savings = useSavings(month);
   const recent = useData<Transaction[]>(
     "/transactions?month=" + month + "&direction=out&limit=5",
   );
@@ -45,8 +44,11 @@ export default function DashboardPage() {
     budgets = s
       ? [...(s.overallBudget ? [s.overallBudget] : []), ...s.categoryBudgets]
       : [];
-  const exceeded = budgets.filter((b) => b.alertLevel === "exceeded").length,
-    warnings = budgets.filter((b) => b.alertLevel === "warning").length;
+  const caps = budgets.filter((b) => b.budgetType !== "min");
+  const exceeded = caps.filter((b) => b.alertLevel === "exceeded").length,
+    warnings = caps.filter((b) => b.alertLevel === "warning").length;
+  const overall = s?.overallBudget;
+  const overallMinimum = overall?.budgetType === "min";
   const kpis = [
     {
       icon: Wallet,
@@ -61,10 +63,12 @@ export default function DashboardPage() {
     },
     {
       icon: ChartPie,
-      title: "Ngân sách còn lại",
-      value: s?.overallBudget ? money(s.overallBudget.remainingAmount) : "—",
-      detail: s?.overallBudget
-        ? "Hạn mức " + money(s.overallBudget.amountLimit)
+      title: overallMinimum ? "Còn thiếu để đạt tối thiểu" : "Ngân sách còn lại",
+      value: overall
+        ? money(overallMinimum ? Math.max(0, overall.remainingAmount) : overall.remainingAmount)
+        : "—",
+      detail: overall
+        ? (overallMinimum ? "Tối thiểu " : "Hạn mức ") + money(overall.amountLimit)
         : "Chưa đặt ngân sách chung",
     },
     {
@@ -114,6 +118,7 @@ export default function DashboardPage() {
           </Card>
         ))}
       </div>
+      {s && <BudgetReminder month={month} budgets={budgets} showLink />}
       {exceeded + warnings > 0 && (
         <div className={"notice " + (exceeded ? "exceeded" : "warning")}>
           <TriangleAlert size={19} />
@@ -146,32 +151,8 @@ export default function DashboardPage() {
           {budgets.length ? (
             budgets.map((b) => <BudgetMeter key={b.id} budget={b} />)
           ) : (
-            <Empty>Chưa đặt ngân sách tháng này.</Empty>
+            s && <Empty>Chưa đặt ngân sách tháng này.</Empty>
           )}
-          <div className="meter border-t border-[var(--edge)]">
-            <div className="heading">
-              <strong>Tiết kiệm tối thiểu</strong>
-              <Link to="/budgets">
-                {savings.data && !savings.data.target ? "Đặt mục tiêu" : "Xem tiết kiệm"}
-              </Link>
-            </div>
-            <ErrorText error={savings.error} />
-            {savings.isLoading && <small>Đang tải tiết kiệm…</small>}
-            {savings.data && (
-              <>
-                <span>
-                  {money(savings.data.savedAmount)} /{" "}
-                  {savings.data.target ? money(savings.data.target.minAmount) : "Chưa đặt mục tiêu"}
-                </span>
-                {savings.data.target && (
-                  <ProgressBar
-                    value={savings.data.percentAchieved}
-                    className={savings.data.isAchieved ? "safe" : "warning"}
-                  />
-                )}
-              </>
-            )}
-          </div>
         </Card>
       </div>
       <div className="columns">

@@ -149,8 +149,6 @@ export const apiClient = {
   get: <T>(path: string) => request<T>(path).then((r) => r.data),
   post: <T>(path: string, body?: unknown) =>
     request<T>(path, "POST", body).then((r) => r.data),
-  put: <T>(path: string, body: unknown) =>
-    request<T>(path, "PUT", body).then((r) => r.data),
   patch: <T>(path: string, body?: unknown) =>
     request<T>(path, "PATCH", body).then((r) => r.data),
   delete: <T>(path: string) => request<T>(path, "DELETE").then((r) => r.data),

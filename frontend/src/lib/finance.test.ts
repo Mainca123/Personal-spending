@@ -24,8 +24,7 @@ describe("finance cache", () => {
       "/transactions?month=2026-11&page=2",
       "/stats/overview?month=2026-12",
       "/budgets?month=2026-12",
-      "/savings?month=2026-12",
-      "/savings?month=2026-11",
+      "/budgets?month=2026-11",
       "/categories",
     ];
     let revision = 1;

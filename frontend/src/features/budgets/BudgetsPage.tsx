@@ -21,7 +21,7 @@ import { apiClient } from "../../lib/api";
 import { useData, usePeriod, useWrite } from "../../lib/data";
 import type { Budget, Budgets, Category } from "../../lib/types";
 import { BudgetMeter } from "./BudgetMeter";
-import { SavingsCard } from "./SavingsCard";
+import { BudgetReminder } from "./BudgetReminder";
 import { CurrencyInput } from "../../components/ui/CurrencyInput";
 import { useDeviceType } from "../../hooks/useDeviceType";
 const icons = {
@@ -102,6 +102,7 @@ export default function BudgetsPage() {
                 </Button>
               </div>
               <ErrorText error={budgets.error} />
+              {budgets.data && <BudgetReminder month={month} budgets={list} />}
               {budgets.isLoading
                 ? "Đang tải…"
                 : !list.length && <Empty>Chưa đặt ngân sách tháng này.</Empty>}
@@ -114,7 +115,6 @@ export default function BudgetsPage() {
                 </div>
               ))}
             </Card>
-            <SavingsCard key={month} month={month} />
           </div>
         )}
         {showCategories && (
@@ -164,6 +164,9 @@ function EditorForm({
     category = edit.kind === "category" ? edit.item : undefined;
   const path = edit.kind === "budget" ? "/budgets" : "/categories";
   const [limit, setLimit] = useState(budget ? String(budget.amountLimit) : "");
+  const [budgetType, setBudgetType] = useState<Budget["budgetType"]>(
+    budget?.budgetType ?? "max",
+  );
   const save = useWrite(async (data: FormData) => {
     const values = Object.fromEntries(data);
     const body =
@@ -171,8 +174,9 @@ function EditorForm({
         ? values
         : {
             amountLimit: Number(limit),
+            budgetType,
             autoRenew: Boolean(values.autoRenew),
-            warnThreshold: Number(values.warnThreshold),
+            warnThreshold: budgetType === "min" ? 100 : Number(values.warnThreshold),
             ...(!budget && { month, categoryId: values.categoryId || null }),
           };
     return edit.item
@@ -217,16 +221,28 @@ function EditorForm({
                 ))}
               </select>
             </label>
+            <label>
+              Loại ngân sách
+              <select
+                name="budgetType"
+                value={budgetType}
+                onChange={(e) => setBudgetType(e.target.value === "min" ? "min" : "max")}
+              >
+                <option value="max">Hạn mức chi tối đa</option>
+                <option value="min">Mục tiêu tối thiểu (vd: Tiết kiệm)</option>
+              </select>
+            </label>
             <CurrencyInput
-              label="Hạn mức (đ)"
+              label={budgetType === "min" ? "Mức tối thiểu cần đạt (đ)" : "Hạn mức (đ)"}
               value={limit}
               onChange={setLimit}
             />
-            <label>
+            <label hidden={budgetType === "min"}>
               Ngưỡng cảnh báo (%)
               <input
                 type="number"
                 name="warnThreshold"
+                disabled={budgetType === "min"}
                 min="1"
                 max="100"
                 required

@@ -26,6 +26,7 @@ type Row = {
   categoryColor: string | null;
   categoryIcon: string | null;
   amountLimit: string;
+  budgetType: typeof b.$inferSelect.budgetType;
   warnThreshold: number;
   autoRenew: boolean;
   spent: string;
@@ -45,7 +46,7 @@ async function statuses(
     )
     SELECT b.id,b.month,b.category_id AS "categoryId",c.name AS "categoryName",c.icon AS "categoryIcon",
       c.color AS "categoryColor",b.amount_limit AS "amountLimit",b.warn_threshold AS "warnThreshold",
-      b.auto_renew AS "autoRenew",coalesce(s.spent,0) AS spent
+      b.auto_renew AS "autoRenew",b.budget_type AS "budgetType",coalesce(s.spent,0) AS spent
     FROM budgets b LEFT JOIN categories c ON c.id=b.category_id AND c.user_id=b.user_id
     LEFT JOIN spending s ON (s.overall=1 AND b.category_id IS NULL) OR (s.overall=0 AND b.category_id=s.category_id)
     WHERE b.user_id=${user} AND b.month=${period} ORDER BY c.sort_order,c.name`);
@@ -61,7 +62,7 @@ async function statuses(
       ...row,
       ...(categoryName ? { categoryName, categoryColor, categoryIcon } : {}),
       amountLimit: Number(amountLimit),
-      ...budgetUsage(Number(amountLimit), Number(spent), row.warnThreshold),
+      ...budgetUsage(Number(amountLimit), Number(spent), row.warnThreshold, row.budgetType),
     }),
   );
 }
@@ -83,8 +84,8 @@ async function ensureAutoRenewedBudgets(userId: string, month: string) {
       SELECT ${userId}, ${month} FROM previous_month
       ON CONFLICT DO NOTHING RETURNING user_id, month
     )
-    INSERT INTO budgets (user_id, month, category_id, amount_limit, warn_threshold, auto_renew)
-    SELECT c.user_id, c.month, b.category_id, b.amount_limit, b.warn_threshold, TRUE
+    INSERT INTO budgets (user_id, month, category_id, amount_limit, warn_threshold, auto_renew, budget_type)
+    SELECT c.user_id, c.month, b.category_id, b.amount_limit, b.warn_threshold, TRUE, b.budget_type
     FROM claimed c JOIN budgets b ON b.user_id = c.user_id
     JOIN previous_month p ON p.month = b.month
     WHERE b.auto_renew
@@ -102,6 +103,7 @@ export const budgetSummary = memo(async (user, period) => {
 });
 const fields = {
   amountLimit: money,
+  budgetType: z.enum(["max", "min"]).optional(),
   warnThreshold: z.number().int().min(1).max(100),
   autoRenew: z.boolean().optional(),
 };

@@ -173,6 +173,9 @@ export const budgets = pgTable(
       onDelete: "cascade",
     }),
     amountLimit: bigint("amount_limit", { mode: "number" }).notNull(),
+    budgetType: varchar("budget_type", { length: 10, enum: ["max", "min"] })
+      .notNull()
+      .default("max"),
     warnThreshold: smallint("warn_threshold").notNull().default(80),
     autoRenew: boolean("auto_renew").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true })
@@ -184,6 +187,7 @@ export const budgets = pgTable(
   },
   (t) => [
     check("budgets_amount_limit_check", sql`amount_limit > 0`),
+    check("budgets_budget_type_check", sql`${t.budgetType} IN ('max', 'min')`),
     check(
       "budgets_warn_threshold_check",
       sql`warn_threshold BETWEEN 1 AND 100`,
@@ -205,40 +209,6 @@ export const budgetMonths = pgTable(
     month: char("month", { length: 7 }).notNull(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.month] })],
-);
-
-export const savingsTargets = pgTable(
-  "savings_targets",
-  {
-    id: uuid("id").primaryKey().defaultRandom(),
-    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
-    month: char("month", { length: 7 }).notNull(),
-    minAmount: bigint("min_amount", { mode: "number" }).notNull(),
-    autoRenew: boolean("auto_renew").notNull().default(true),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [
-    unique().on(t.userId, t.month),
-    check("savings_targets_min_amount_check", sql`${t.minAmount} > 0`),
-  ],
-);
-
-export const savingsEntries = pgTable(
-  "savings_entries",
-  {
-    id: uuid("id").primaryKey().defaultRandom(),
-    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
-    month: char("month", { length: 7 }).notNull(),
-    amount: bigint("amount", { mode: "number" }).notNull(),
-    note: varchar("note", { length: 300 }).notNull().default(""),
-    savedAt: timestamp("saved_at", { withTimezone: true }).notNull().defaultNow(),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [
-    check("savings_entries_amount_check", sql`${t.amount} > 0`),
-    index("idx_savings_entries_user_month").on(t.userId, t.month, t.savedAt.desc()),
-  ],
 );
 
 export const transactions = pgTable(

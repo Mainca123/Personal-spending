@@ -999,72 +999,64 @@ it("renews only eligible budgets and keeps explicitly managed months intact", as
   expect(await data("GET", january, undefined, other)).toMatchObject({ overall: null, byCategory: [] });
 });
 
-it("upserts and renews savings targets, tracks progress, and isolates users' savings", async () => {
-  const december = "2033-12", month = "2034-01";
-  const summary = "/savings?month=" + month;
-  const targetPath = "/savings/target";
-  const entryPath = "/savings/entries";
-  const first = await data("PUT", targetPath, { month: december, minAmount: 200, autoRenew: false });
-  expect((await data("GET", summary)).target).toBeNull();
-  const updated = await data("PUT", targetPath, { month: december, minAmount: 300 });
-  expect(updated.target).toMatchObject({ id: first.target.id, minAmount: 300, autoRenew: true });
-  await data("POST", entryPath, { month: december, amount: 50 });
-  const renewed = await data("GET", summary);
-  expect(renewed).toMatchObject({
-    month, target: { month, minAmount: 300, autoRenew: true }, savedAmount: 0,
-    remainingAmount: 300, percentAchieved: 0, isAchieved: false, entries: [],
+it("tracks a minimum budget on a user's Tiết kiệm category and renews it next month", async () => {
+  const month = "2033-12";
+  const savings = await data("POST", "/categories", {
+    name: "Tiết kiệm", icon: "wallet", color: "#228855",
   });
-  expect(renewed.target.id).not.toBe(first.target.id);
-  const later = await data("POST", entryPath, {
-    month, amount: 100, note: "Deposit", savedAt: month + "-07T09:00:00+07:00",
+  const target = await data("POST", "/budgets", {
+    month, categoryId: savings.id, amountLimit: 1000, budgetType: "min", autoRenew: true,
   });
-  expect(await data("GET", summary)).toMatchObject({
-    savedAmount: 100, remainingAmount: 200, percentAchieved: 33.33, isAchieved: false,
+  expect(target).toMatchObject({
+    budgetType: "min", categoryName: "Tiết kiệm", alertLevel: "warning",
+    spentAmount: 0, remainingAmount: 1000, percentUsed: 0,
   });
-  const earlier = await data("POST", entryPath, {
-    month, amount: 200, savedAt: month + "-01T00:00:00Z",
+  const overview = () => data("GET", "/stats/overview?month=" + month);
+  expect(await overview()).toMatchObject({
+    categoryBudgets: [target], alertCount: { warning: 1, exceeded: 0 },
   });
-  expect(earlier.note).toBe("");
-  expect(await data("GET", summary)).toMatchObject({
-    target: { id: renewed.target.id }, entries: [later, earlier], savedAmount: 300,
-    remainingAmount: 0, percentAchieved: 100, isAchieved: true,
+  const contribute = (amount: number) => data("POST", "/transactions", {
+    categoryId: savings.id, amount, description: "Tiết kiệm",
+    transactionDate: month + "-07T12:00:00+07:00",
   });
-  expect(await data("PUT", targetPath, { month, minAmount: 240 })).toMatchObject({
-    target: { id: renewed.target.id }, remainingAmount: 0, percentAchieved: 125, isAchieved: true,
+  const summary = "/budgets?month=" + month;
+  await contribute(900);
+  expect((await data("GET", summary)).byCategory).toMatchObject([{
+    budgetType: "min", alertLevel: "warning", remainingAmount: 100, percentUsed: 90,
+  }]);
+  await contribute(100);
+  expect(await overview()).toMatchObject({
+    categoryBudgets: [{ budgetType: "min", alertLevel: "safe", remainingAmount: 0, percentUsed: 100 }],
+    alertCount: { warning: 0, exceeded: 0 },
   });
-  expect(await data("GET", summary, undefined, other)).toMatchObject({
-    target: null, entries: [], savedAmount: 0, remainingAmount: 0, percentAchieved: 0, isAchieved: false,
-  });
-  expect((await call("DELETE", entryPath + "/" + later.id, undefined, other)).statusCode).toBe(404);
-  await data("PUT", targetPath, { month, minAmount: 1 }, other);
-  expect(await data("DELETE", targetPath + "?month=" + month, undefined, other)).toEqual({ deleted: true });
-  expect((await data("GET", summary)).target.minAmount).toBe(240);
-  expect(await data("DELETE", entryPath + "/" + later.id)).toEqual({ deleted: true });
-  expect(await data("GET", summary)).toMatchObject({
-    entries: [earlier], savedAmount: 200, remainingAmount: 40, percentAchieved: 83.33, isAchieved: false,
-  });
-  await data("DELETE", targetPath + "?month=" + month);
-  expect(await data("GET", summary)).toMatchObject({
-    target: { minAmount: 300 }, savedAmount: 200, remainingAmount: 100,
-  });
-  await data("DELETE", targetPath + "?month=" + december);
-  expect(await data("GET", "/savings?month=" + december)).toMatchObject({
-    target: null, savedAmount: 50, remainingAmount: 0, percentAchieved: 0, isAchieved: false,
-  });
+  await contribute(50);
+  expect((await data("GET", summary)).byCategory).toMatchObject([{
+    budgetType: "min", alertLevel: "safe", remainingAmount: -50, percentUsed: 105,
+  }]);
+  expect((await data("GET", summary, undefined, other)).byCategory).toEqual([]);
+
+  const next = await data("GET", "/budgets?month=2034-01");
+  expect(next.byCategory).toMatchObject([{
+    month: "2034-01", categoryId: savings.id, amountLimit: 1000, autoRenew: true,
+    budgetType: "min", alertLevel: "warning", spentAmount: 0, remainingAmount: 1000,
+  }]);
+  expect(next.byCategory[0].id).not.toBe(target.id);
 });
 
-it("requires authentication and validates savings amounts, dates, notes, and deletion months", async () => {
-  const month = "2035-01";
-  expect((await call("GET", "/savings?month=" + month, undefined, "")).statusCode).toBe(401);
-  for (const invalid of [
-    { month: "2035-13", amount: 1 },
-    { month, amount: 0 },
-    { month, amount: 1.5 },
-    { month, amount: 1, note: "a".repeat(301) },
-    { month, amount: 1, savedAt: "yesterday" },
-  ]) {
-    expect((await call("POST", "/savings/entries", invalid)).statusCode).toBe(400);
-  }
-  expect((await call("PUT", "/savings/target", { month, minAmount: 0 })).statusCode).toBe(400);
-  expect((await call("DELETE", "/savings/target")).statusCode).toBe(400);
+it("defaults to max, accepts budget type changes, and rejects invalid types", async () => {
+  const values = { month: "2035-01", categoryId: null, amountLimit: 100 };
+  expect((await call("POST", "/budgets", { ...values, budgetType: "other" })).statusCode).toBe(400);
+  const budget = await data("POST", "/budgets", values);
+  expect(budget).toMatchObject({ budgetType: "max", alertLevel: "safe" });
+  const path = "/budgets/" + budget.id;
+  expect(await data("PATCH", path, { budgetType: "min" })).toMatchObject({
+    budgetType: "min", alertLevel: "warning",
+  });
+  expect((await call("PATCH", path, { budgetType: "other" })).statusCode).toBe(400);
+  expect(await data("PATCH", path, { amountLimit: 200 })).toMatchObject({
+    budgetType: "min", amountLimit: 200,
+  });
+  expect(await data("PATCH", path, { budgetType: "max" })).toMatchObject({
+    budgetType: "max", alertLevel: "safe",
+  });
 });

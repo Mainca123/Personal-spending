@@ -2,26 +2,36 @@ import { Badge, ProgressBar } from "../../components/ui";
 import type { Budget } from "../../lib/types";
 import { money } from "../../lib/format";
 export function BudgetMeter({ budget: b }: { budget: Budget }) {
+  const minimum = b.budgetType === "min";
+  const reached = b.percentUsed >= 100;
+  const level = minimum ? (reached ? "safe" : "warning") : b.alertLevel;
+  let status;
+  let detail;
+  if (minimum) {
+    status = reached ? "Đã đạt tối thiểu ✓" : null;
+    detail = reached
+      ? `Đã đạt ${money(b.spentAmount)} / ${money(b.amountLimit)} (100%+)`
+      : `Đã đạt ${money(b.spentAmount)} / Tối thiểu ${money(b.amountLimit)} · Còn thiếu ${money(b.remainingAmount)}`;
+  } else {
+    status = b.alertLevel === "safe"
+      ? "An toàn"
+      : b.alertLevel === "warning"
+        ? "Sắp vượt"
+        : "Vượt " + money(Math.max(0, -b.remainingAmount));
+    detail = `${money(b.spentAmount)} / ${money(b.amountLimit)} · ${Math.round(b.percentUsed)}%`;
+  }
   return (
     <div className="meter">
       <div className="heading">
         <div className="chips">
           <strong>{b.categoryName || "Ngân sách chung"}</strong>
+          {minimum && <Badge>Tối thiểu</Badge>}
           {b.autoRenew && <Badge>Tự gia hạn</Badge>}
         </div>
-        <Badge className={b.alertLevel}>
-          {b.alertLevel === "safe"
-            ? "An toàn"
-            : b.alertLevel === "warning"
-              ? "Sắp vượt"
-              : "Vượt " + money(Math.max(0, -b.remainingAmount))}
-        </Badge>
+        {status && <Badge className={level}>{status}</Badge>}
       </div>
-      <ProgressBar value={b.percentUsed} className={b.alertLevel} />
-      <small>
-        {money(b.spentAmount)} / {money(b.amountLimit)} ·{" "}
-        {Math.round(b.percentUsed)}%
-      </small>
+      <ProgressBar value={b.percentUsed} className={level} />
+      <small>{detail}</small>
     </div>
   );
 }
