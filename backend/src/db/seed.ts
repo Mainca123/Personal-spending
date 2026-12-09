@@ -45,20 +45,24 @@ try {
       })),
     )
     .onConflictDoNothing();
-  await db.transaction(async (tx) => {
-    const [admin] = await tx
-      .insert(users)
-      .values({
-        email: adminEmail,
-        fullName: "Quản trị viên",
-        role: "admin",
-        timezone: env.APP_TIMEZONE,
-        passwordHash: await hashPassword(process.env.ADMIN_INITIAL_PASSWORD || "Admin0973@"),
-      })
-      .onConflictDoNothing()
-      .returning({ id: users.id });
-    if (admin) await initializeUser(tx, admin.id);
-  });
+  const initialAdminPassword = (process.env.ADMIN_INITIAL_PASSWORD || "").trim();
+  if (adminEmail && initialAdminPassword) {
+    await db.transaction(async (tx) => {
+      const [admin] = await tx
+        .insert(users)
+        .values({
+          email: adminEmail,
+          fullName: "Quản trị viên",
+          role: "admin",
+          timezone: env.APP_TIMEZONE,
+          emailVerified: true,
+          passwordHash: await hashPassword(initialAdminPassword),
+        })
+        .onConflictDoNothing()
+        .returning({ id: users.id });
+      if (admin) await initializeUser(tx, admin.id);
+    });
+  }
 } finally {
   await pool.end();
 }

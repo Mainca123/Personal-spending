@@ -1,7 +1,7 @@
 import type { Tx } from "../config/db.js";
 import { categories, userReflectionStats } from "./schema.js";
 
-export const adminEmail = "admin@quanlychitieu.vn";
+export const adminEmail = (process.env.ADMIN_EMAIL || "").trim().toLowerCase();
 const defaultCategories = [
   "Ăn uống",
   "Di chuyển",

@@ -116,9 +116,12 @@ beforeAll(async () => {
     await pg.start();
     stopDatabase = () => pg.stop();
   }
+  const testAdminEmail = "admin-fixture@example.test";
+  const testAdminPassword = "TestFixturePass123!";
   Object.assign(process.env, dotenv.parse(await readFile(".env.example")), {
     NODE_ENV: "test",
-    ADMIN_INITIAL_PASSWORD: "",
+    ADMIN_EMAIL: testAdminEmail,
+    ADMIN_INITIAL_PASSWORD: testAdminPassword,
     RATE_LIMIT_AUTH_MAX: "40",
     GOOGLE_CLIENT_ID: googleClientId,
     DATABASE_URL:
@@ -174,7 +177,7 @@ it("backfills legacy users once and uses the configured password only on the fir
   const legacy = new postgres.Client({ connectionString: url.href });
   const run = (script: string, password: string) => execFileSync(
     process.execPath, ["--import", "tsx", "src/db/" + script + ".ts"],
-    { env: { ...process.env, DATABASE_URL: url.href, ADMIN_INITIAL_PASSWORD: password }, stdio: "pipe" },
+    { env: { ...process.env, DATABASE_URL: url.href, ADMIN_EMAIL: "admin-fixture@example.test", ADMIN_INITIAL_PASSWORD: password }, stdio: "pipe" },
   );
   await legacy.connect();
   try {
@@ -629,11 +632,11 @@ const refresh = (value: string) =>
   });
 
 it("locks the seeded admin password and restricts all admin routes", async () => {
-  const session = (await login("admin", "Admin0973@")).json().data;
+  const session = (await login("admin", "TestFixturePass123!")).json().data;
   const { user, accessToken } = session;
   expect(user).toMatchObject({
     fullName: "Quản trị viên",
-    email: "admin@quanlychitieu.vn",
+    email: "admin-fixture@example.test",
     role: "admin",
   });
   expect(await data("GET", "/auth/me", undefined, accessToken)).toEqual(user);
@@ -744,7 +747,7 @@ it("deduplicates forgot-password requests and atomically resolves them on admin 
   const userId = registered.json().data.user.id;
   const secondSession = await login(email, "first-password");
   await data("GET", "/auth/me", undefined, secondSession.json().data.accessToken);
-  const admin = (await login("admin@quanlychitieu.vn", "Admin0973@")).json()
+  const admin = (await login("admin-fixture@example.test", "TestFixturePass123!")).json()
     .data;
   const forgot = (address: string) =>
     data("POST", "/auth/forgot-password", { email: address, note }, "");
@@ -845,7 +848,7 @@ it("paginates literal email matches with pending resets first, then newest users
     );
   }
   await data("POST", "/auth/forgot-password", { email: emails[0] }, "");
-  const admin = (await login("admin", "Admin0973@")).json().data.accessToken;
+  const admin = (await login("admin", "TestFixturePass123!")).json().data.accessToken;
   const list = async (query: string) => {
     const res = await call("GET", "/admin/users?" + query, undefined, admin);
     expect(res.statusCode, res.body).toBe(200);
@@ -896,7 +899,7 @@ it("blocks login, refresh and existing access tokens while locked, and keeps old
   );
   const second = await login(email, password);
   const { user, accessToken } = first.json().data;
-  const admin = (await login("admin", "Admin0973@")).json().data;
+  const admin = (await login("admin", "TestFixturePass123!")).json().data;
   const path = "/admin/users/" + user.id + "/lock";
   const setLock = (isLocked: boolean) =>
     data("PATCH", path, { isLocked }, admin.accessToken);

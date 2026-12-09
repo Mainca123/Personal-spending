@@ -155,15 +155,17 @@ export function authRoutes(app: FastifyInstance, verifyGoogleIdToken = createGoo
     );
   });
   app.post("/auth/login", async (req, reply) => {
-    const { email, password } = z
+    const { email: loginInput, password } = z
       .strictObject({
         ...credentials,
         email: z.union([
           credentials.email,
-          z.literal("admin").transform(() => adminEmail),
+          z.literal("admin"),
         ]),
       })
       .parse(req.body);
+    const isAdminAlias = loginInput === "admin";
+    const email = isAdminAlias && adminEmail ? adminEmail : loginInput;
     const entry = attempts.get(email) ?? { failures: [], pending: 0 };
     const cutoff = Date.now() - loginWindow;
     entry.failures = entry.failures.filter(time => time > cutoff);
@@ -181,7 +183,8 @@ export function authRoutes(app: FastifyInstance, verifyGoogleIdToken = createGoo
             isLocked: users.isLocked,
           })
           .from(users)
-          .where(eq(users.email, email))
+          .where(isAdminAlias && !adminEmail ? eq(users.role, "admin") : eq(users.email, email))
+          .limit(1)
           .for("share");
         const valid = await argon2.verify(record?.passwordHash ?? dummyPasswordHash, password);
         if (!valid || !record) {
