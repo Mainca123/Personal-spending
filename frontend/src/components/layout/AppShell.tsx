@@ -31,6 +31,7 @@ import { useAuth } from "../../lib/api";
 import { env } from "../../lib/env";
 import { usePeriod } from "../../lib/data";
 import { Button } from "../ui";
+import { BrandIcon } from "../BrandIcon";
 import { ExpenseForm } from "../../features/expenses/ExpenseForm";
 import { ReturnDialog } from "../../features/qr-scanner/ReturnDialog";
 
@@ -74,20 +75,6 @@ const financeItems = items.slice(0, 4);
 const growthItems = items.slice(5, 7);
 const settingsItem = items[7];
 
-function BrandIcon() {
-  return (
-    <svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true">
-      <rect width="32" height="32" rx="11" fill="#10483e" />
-      <path d="M8 10Q20 11 25 5Q25 24 11 23Q6 21 8 10" fill="#d1fb98" />
-      <path
-        d="M7 26 19 14"
-        stroke="#10483e"
-        strokeWidth="2.5"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
 function NavItem({ item }: { item: (typeof items)[number] }) {
   return (
     <NavLink end to={item.to}>

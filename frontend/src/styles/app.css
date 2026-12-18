@@ -318,16 +318,14 @@
   font-weight: 700;
   color: inherit;
 }
-.brand svg {
-  color: var(--lime);
-  width: 34px;
-  height: 34px;
+.gon-mark {
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
   flex-shrink: 0;
 }
-.sidebar .brand svg {
-  color: var(--ink);
-  width: 18px;
-  height: 18px;
+.pocket-logo .gon-mark {
+  mix-blend-mode: multiply;
 }
 .sidebar .brand {
   display: flex;
@@ -338,15 +336,6 @@
   color: var(--ink);
   padding: 4px 6px 14px;
   border-bottom: 1px solid var(--edge);
-}
-.sidebar-mark {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 10px;
-  background: var(--lime);
-  color: var(--ink);
 }
 .sidebar-nav {
   display: flex;
@@ -996,14 +985,9 @@ article.tx.tx-cancelled {
   gap: 10px;
   flex-wrap: wrap;
 }
-.gon-mark {
-  display: grid;
-  place-items: center;
-  width: 38px;
-  height: 38px;
+.gon-brand .gon-mark {
   border-radius: 12px;
-  background: var(--lime);
-  color: #0e342e;
+  background: white;
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.2);
 }
 .gon-brand strong {

@@ -22,10 +22,6 @@
     font-size: 1.45rem;
     border: none;
   }
-  .sidebar .brand svg {
-    width: 34px;
-    height: 34px;
-  }
   .sidebar-nav {
     gap: 28px;
     margin-top: 18px;

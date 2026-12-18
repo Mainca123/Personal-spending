@@ -13,6 +13,7 @@ import { apiClient, authenticate, authenticateWithGoogle } from "../../lib/api";
 import { env } from "../../lib/env";
 import { AdaptiveDialog, Button, ErrorText } from "../../components/ui";
 import { PasswordInput } from "../../components/ui/PasswordInput";
+import { BrandIcon } from "../../components/BrandIcon";
 interface GoogleIdentity {
   initialize(options: {
     client_id: string;
@@ -142,9 +143,7 @@ export default function AuthPage() {
           <span className="gon-orb orb-2" />
         </div>
         <div className="gon-brand">
-          <span className="gon-mark">
-            <WalletCards size={20} />
-          </span>
+          <BrandIcon />
           <strong>{env.appName}</strong>
           <span className="gon-tag">Chi tiêu · Mục tiêu · Việc tốt</span>
         </div>
