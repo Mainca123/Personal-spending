@@ -141,6 +141,8 @@ try {
       "Khác",
     ].map((name, i) => ({ ...category, id: String(i), name })),
   ];
+  categories[1].color = "#b45309";
+  categories[2].color = "#3471b8";
   const overall = {
     ...budget,
     id: "total",
@@ -191,6 +193,10 @@ try {
       method = req.method(),
       body = req.postDataJSON();
     const respond = (data) => r.fulfill({ json: { success: true, data } });
+    if (key.startsWith("categories/") && method === "PATCH") {
+      const category = categories.find((c) => c.id === key.split("/")[1]);
+      return respond(Object.assign(category, body));
+    }
     if (key.startsWith("goals/") && method === "DELETE") {
       goals = goals.filter((g) => g.id !== key.split("/")[1]);
       return respond(null);
@@ -346,6 +352,13 @@ try {
       },
     });
   });
+  const checkCategoryColor = async (row, expected) => {
+    const mark = row.locator(".pocket-symbol");
+    await mark.waitFor();
+    const actual = await mark.evaluate((el) => getComputedStyle(el).color);
+    if (actual !== expected)
+      throw Error("Category color " + actual + " instead of " + expected);
+  };
   const report = async (name, w) => {
     await page.waitForTimeout(320);
     const issues = await page.evaluate(() =>
@@ -636,6 +649,10 @@ try {
       if (!name) {
         if ((await page.locator(".bottom a").count()) !== 5)
           throw Error("Missing tabs");
+        await checkCategoryColor(
+          page.locator(".pocket-row").filter({ hasText: "Cơm trưa" }),
+          "rgb(180, 83, 9)",
+        );
         await page.getByText("3.180.000đ", { exact: true }).waitFor();
         await page.getByText("Quét QR", { exact: true }).click();
         await page.locator(".qr-card").waitFor();
@@ -757,6 +774,28 @@ try {
   await page.locator(".desktop .desk-overview").waitFor();
   if (await page.locator(".pocket-dock").count())
     throw Error("Mobile navigation visible on desktop");
+  await page.locator('.sidebar a[href="/budgets"]').click();
+  await page.getByRole("button", { name: "Danh mục", exact: true }).click();
+  await page
+    .locator(".desk-categories .row")
+    .filter({ hasText: category.name })
+    .getByRole("button", { name: "Sửa" })
+    .click();
+  await page.locator('dialog input[type="color"]').fill("#7c3aed");
+  await page.getByRole("button", { name: "Lưu thay đổi" }).click();
+  await page.locator("dialog").waitFor({ state: "hidden" });
+  await page.locator(".sidebar .brand").click();
+  for (const selector of [".desk-recent .pocket-row", ".desk-meter"]) {
+    const rows = page.locator(selector);
+    await checkCategoryColor(
+      rows.filter({ hasText: category.name }),
+      "rgb(124, 58, 237)",
+    );
+    await checkCategoryColor(
+      rows.filter({ hasText: "Ăn uống" }),
+      "rgb(180, 83, 9)",
+    );
+  }
   await page.goto("http://127.0.0.1:5188/goals");
   await page.locator(".desktop .goal-toolbar").first().waitFor();
   await page

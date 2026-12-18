@@ -325,7 +325,9 @@ function EditorForm({
   const categoriesKey = useDataKey("/categories");
   const budgetsKey = useDataKey("/budgets?month=" + month);
   const resources =
-    edit.kind === "category" ? ["categories"] : ["budgets", "stats"];
+    edit.kind === "category"
+      ? ["categories", "budgets", "stats"]
+      : ["budgets", "stats"];
   const proposal = edit.kind === "budget" ? edit.proposal : undefined;
   const [limit, setLimit] = useState(
     String(proposal?.amountLimit ?? budget?.amountLimit ?? ""),
