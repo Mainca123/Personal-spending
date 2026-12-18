@@ -13,7 +13,7 @@ import {
 import { money } from "../lib/format";
 import type { Overview } from "../lib/types";
 import { Empty } from "./ui";
-export default function FinanceCharts({ stats }: { stats: Overview }) {
+export function DailyChart({ stats }: { stats: Overview }) {
   return (
     <>
       <h2>Chi tiêu theo ngày</h2>
@@ -56,6 +56,13 @@ export default function FinanceCharts({ stats }: { stats: Overview }) {
       ) : (
         <Empty>Chưa có khoản chi trong tháng.</Empty>
       )}
+    </>
+  );
+}
+export default function FinanceCharts({ stats }: { stats: Overview }) {
+  return (
+    <>
+      <DailyChart stats={stats} />
       <h3>Phân bổ theo danh mục</h3>
       {stats.byCategory.length > 0 ? (
         <div className="distribution">

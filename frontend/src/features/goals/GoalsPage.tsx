@@ -1,7 +1,14 @@
 import MobileGoals from "./MobileGoals";
 import { useState } from "react";
 import { useDeviceType } from "../../hooks/useDeviceType";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import {
+  CalendarDays,
+  CalendarRange,
+  Flag,
+  Pencil,
+  Plus,
+  Trash2,
+} from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "../../lib/api";
 import { useWrite } from "../../lib/data";
@@ -12,14 +19,21 @@ import { GoalProgress, GoalStatus } from "./GoalStatus";
 import { dateKey, PeriodPicker } from "./period";
 
 const scopes: Scope[] = ["daily", "monthly", "long_term"];
-const names = { daily: "Ngày", monthly: "Tháng", long_term: "Dài hạn" };
+const names = {
+  daily: "Theo ngày",
+  monthly: "Theo tháng",
+  long_term: "Dài hạn",
+};
+const icons = { daily: CalendarDays, monthly: CalendarRange, long_term: Flag };
 
 function GoalColumn({
   scope,
   period,
   parents,
   childrenByMonth,
+  picker,
 }: {
+  picker: React.ReactNode;
   scope: Scope;
   period?: string;
   parents: Goal[];
@@ -45,6 +59,7 @@ function GoalColumn({
   return (
     <div className="space-y-4">
       <div className="goal-toolbar flex flex-wrap items-center justify-between gap-2">
+        {picker}
         <select
           className="min-h-11 rounded-lg border border-slate-200 px-2"
           aria-label="Lọc trạng thái"
@@ -55,12 +70,9 @@ function GoalColumn({
           <option value="open">Chưa xong</option>
           <option value="done">Đã xong</option>
         </select>
-        <button
-          className="inline-flex min-h-11 items-center gap-1 rounded-lg bg-teal-700 px-3 text-white"
-          onClick={() => setEditor("new")}
-        >
+        <button className="btn primary" onClick={() => setEditor("new")}>
           <Plus size={16} />
-          Thêm
+          Thêm mục tiêu
         </button>
       </div>
       {query.isPending ? (
@@ -71,7 +83,6 @@ function GoalColumn({
         </button>
       ) : (
         <>
-          <GoalProgress rows={rows} />
           {!visible.length && (
             <p className="py-4 text-sm text-slate-500">
               {rows.length
@@ -85,33 +96,35 @@ function GoalColumn({
                 (m) => m.parentId === g.id,
               );
               return (
-                <li key={g.id} id={"goal-" + g.id} className="space-y-2 py-4">
-                  <p className="text-xs text-slate-600">
-                    Ưu tiên {["", "cao", "trung bình", "thấp"][g.priority]}
-                  </p>
-                  <h3
-                    className={
-                      "break-words font-semibold " +
-                      (g.isCompleted ? "text-slate-500 line-through" : "")
-                    }
-                  >
-                    {g.title}
-                  </h3>
-                  {g.note && (
-                    <p className="whitespace-pre-wrap break-words text-sm text-slate-600">
-                      {g.note}
+                <li key={g.id} id={"goal-" + g.id} className="desk-goal">
+                  <div className="min-w-0">
+                    <p className="text-xs text-slate-600">
+                      Ưu tiên {["", "cao", "trung bình", "thấp"][g.priority]}
                     </p>
-                  )}
-                  {children.length > 0 && (
-                    <div className="rounded-lg bg-slate-50 p-2">
-                      <p className="text-sm">Mục tiêu tháng trực thuộc</p>
-                      <GoalProgress rows={children} />
-                    </div>
-                  )}
-                  {g.scope === "long_term" && !g.isCompleted && (
-                    <GoalReview goal={g} />
-                  )}
-                  <div className="flex flex-wrap items-center justify-between gap-1">
+                    <h3
+                      className={
+                        "break-words font-semibold " +
+                        (g.isCompleted ? "text-slate-500 line-through" : "")
+                      }
+                    >
+                      {g.title}
+                    </h3>
+                    {g.note && (
+                      <p className="whitespace-pre-wrap break-words text-sm text-slate-600">
+                        {g.note}
+                      </p>
+                    )}
+                    {children.length > 0 && (
+                      <div className="rounded-lg bg-slate-50 p-2">
+                        <p className="text-sm">Mục tiêu tháng trực thuộc</p>
+                        <GoalProgress rows={children} />
+                      </div>
+                    )}
+                    {g.scope === "long_term" && !g.isCompleted && (
+                      <GoalReview goal={g} />
+                    )}
+                  </div>
+                  <div className="desk-goal-actions">
                     <GoalStatus goal={g} />
                     <div className="flex">
                       <button
@@ -165,65 +178,59 @@ function DesktopGoals() {
   const [month, setMonth] = useState(() => dateKey().slice(0, 7));
   const parents = useGoals("long_term");
   const monthly = useGoals("monthly");
+  const daily = useGoals("daily", day);
+  const byScope = {
+    daily: daily.data,
+    monthly: monthly.data?.filter((m) => m.periodKey === month),
+    long_term: parents.data,
+  };
+  const period = tab === "daily" ? day : tab === "monthly" ? month : undefined;
   return (
-    <div className="space-y-5 text-slate-900">
-      <h1 className="text-3xl font-semibold tracking-tight">Mục tiêu</h1>
-      <nav
-        aria-label="Phạm vi mục tiêu"
-        className="flex gap-1 rounded-xl bg-slate-100 p-1 lg:hidden"
-      >
-        {scopes.map((s) => (
-          <button
-            key={s}
-            aria-pressed={s === tab}
-            onClick={() => setTab(s)}
-            className={
-              "min-h-11 flex-1 rounded-lg " +
-              (s === tab ? "bg-white font-semibold shadow-sm" : "")
-            }
-          >
-            {names[s]}
-          </button>
-        ))}
+    <div className="desk-goals">
+      <nav aria-label="Phạm vi mục tiêu" className="card">
+        <h2>Tiến độ mục tiêu</h2>
+        {scopes.map((s) => {
+          const Icon = icons[s];
+          return (
+            <button key={s} aria-pressed={s === tab} onClick={() => setTab(s)}>
+              <strong>
+                <Icon size={18} />
+                {names[s]}
+              </strong>
+              {byScope[s] && <GoalProgress rows={byScope[s]} />}
+            </button>
+          );
+        })}
       </nav>
-      <div className="grid items-start gap-4 lg:grid-cols-3">
-        {scopes.map((s) => (
-          <section
-            key={s}
-            aria-label={"Mục tiêu " + names[s].toLowerCase()}
-            className={
-              "min-w-0 space-y-4 rounded-2xl border border-slate-200 bg-white p-4 " +
-              (s !== tab ? "hidden lg:block" : "")
-            }
-          >
-            <h2 className="text-xl font-semibold">
-              Mục tiêu {names[s].toLowerCase()}
-            </h2>
-            {s === "daily" && <PeriodPicker value={day} onChange={setDay} />}
-            {s === "monthly" && (
+      <section className="card" aria-label={names[tab]}>
+        <GoalColumn
+          key={tab + period}
+          scope={tab}
+          period={period}
+          picker={
+            tab === "daily" ? (
+              <PeriodPicker value={day} onChange={setDay} />
+            ) : tab === "monthly" ? (
               <PeriodPicker value={month} onChange={setMonth} />
-            )}
-            <GoalColumn
-              key={s === "daily" ? day : s === "monthly" ? month : s}
-              scope={s}
-              period={s === "daily" ? day : s === "monthly" ? month : undefined}
-              parents={
-                s === "daily"
-                  ? (monthly.data ?? []).filter(
-                      (m) => m.periodKey === day.slice(0, 7),
-                    )
-                  : (parents.data ?? [])
-              }
-              childrenByMonth={s === "long_term" ? (monthly.data ?? []) : []}
-            />
-            {s === "long_term" && monthly.isError && (
-              <button onClick={() => monthly.refetch()}>
-                Thử tải lại tiến độ mục tiêu tháng
-              </button>
-            )}
-          </section>
-        ))}
-      </div>
+            ) : (
+              <h2>Mục tiêu dài hạn</h2>
+            )
+          }
+          parents={
+            tab === "daily"
+              ? (monthly.data ?? []).filter(
+                  (m) => m.periodKey === day.slice(0, 7),
+                )
+              : (parents.data ?? [])
+          }
+          childrenByMonth={tab === "long_term" ? (monthly.data ?? []) : []}
+        />
+        {monthly.isError && (
+          <button onClick={() => monthly.refetch()}>
+            Thử tải lại tiến độ mục tiêu tháng
+          </button>
+        )}
+      </section>
     </div>
   );
 }

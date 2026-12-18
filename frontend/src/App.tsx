@@ -1,4 +1,5 @@
 import { lazy, useEffect } from "react";
+import { useDeviceType } from "./hooks/useDeviceType";
 import { Routes, Route, Navigate } from "react-router-dom";
 import { refresh, useAuth } from "./lib/api";
 import { client } from "./lib/data";
@@ -11,12 +12,14 @@ const Dashboard = lazy(() => import("./features/dashboard/DashboardPage"));
 const Expenses = lazy(() => import("./features/expenses/ExpensesPage"));
 const Banks = lazy(() => import("./features/banks/BanksPage"));
 const Budgets = lazy(() => import("./features/budgets/BudgetsPage"));
+const Reports = lazy(() => import("./features/dashboard/ReportsPage"));
 const Scanner = lazy(() => import("./features/qr-scanner/QrScannerPage"));
 const Goals = lazy(() => import("./features/goals/GoalsPage"));
 const Reflections = lazy(
   () => import("./features/reflections/ReflectionsPage"),
 );
 function ProtectedRoute() {
+  const { mobile, showScanner } = useDeviceType();
   const session = useAuth((s) => s.session);
   useEffect(() => {
     if (session && !session.accessToken) {
@@ -40,7 +43,16 @@ function ProtectedRoute() {
         <Route path="expenses" element={<Expenses />} />
         <Route path="banks" element={<Banks />} />
         <Route path="budgets" element={<Budgets />} />
-        <Route path="qr" element={<Scanner />} />
+        <Route
+          path="qr"
+          element={
+            showScanner ? <Scanner /> : <Navigate to="/expenses" replace />
+          }
+        />
+        <Route
+          path="reports"
+          element={mobile ? <Navigate to="/budgets" replace /> : <Reports />}
+        />
         <Route path="goals" element={<Goals />} />
         <Route path="reflections" element={<Reflections />} />
         <Route path="settings" element={<SettingsPage />} />

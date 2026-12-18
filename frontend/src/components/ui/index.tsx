@@ -58,7 +58,10 @@ function Dialog({
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const el = ref.current;
-    if (open) el?.showModal();
+    if (open && el) {
+      el.showModal();
+      el.querySelector<HTMLElement>("[data-initial-focus]")?.focus();
+    }
     return () => el?.close();
   }, [open]);
   return (

@@ -80,8 +80,8 @@ export default function BudgetsPage() {
         ...budgets.data.byCategory,
       ]
     : [];
-  const showBudgets = !mobile || tab !== "categories";
-  const showCategories = !mobile || tab === "categories";
+  const showBudgets = tab !== "categories";
+  const showCategories = tab === "categories";
   const advice = mobile && tab === "advice";
   const overall = budgets.data?.overall;
   return (
@@ -93,10 +93,10 @@ export default function BudgetsPage() {
             : "Ngân sách tháng"
           : "Ngân sách & danh mục"}
       </h1>
-      {mobile && !advice && (
+      {!advice && (
         <div className="chips">
           <Button
-            className={tab === "budgets" ? "primary" : ""}
+            className={showBudgets ? "primary" : ""}
             onClick={() => setParams({ tab: "budgets" }, { replace: true })}
           >
             Ngân sách
@@ -109,9 +109,9 @@ export default function BudgetsPage() {
           </Button>
         </div>
       )}
-      <div className="columns">
+      <div className={mobile ? "columns" : "desk-budgets"}>
         {showBudgets && (
-          <div className="grid min-w-0 gap-4">
+          <div className={mobile ? "grid min-w-0 gap-4" : "contents"}>
             {mobile && !advice && (
               <>
                 <Card className="pocket-summary">
@@ -202,12 +202,12 @@ export default function BudgetsPage() {
             {!mobile && (
               <Card>
                 <div className="heading">
-                  <h2>{mobile ? "Hạn mức" : "Ngân sách tháng"}</h2>
+                  <h2>Ngân sách tháng</h2>
                   <Button onClick={() => setEdit({ kind: "budget" })}>
                     + Ngân sách
                   </Button>
                 </div>
-                <ErrorText error={budgets.error} />
+                <ErrorText error={budgets.error || cats.error} />
                 {budgets.data && (
                   <BudgetReminder month={month} budgets={list} />
                 )}
@@ -246,7 +246,7 @@ export default function BudgetsPage() {
           </div>
         )}
         {showCategories && (
-          <Card>
+          <Card className="desk-categories">
             <div className="heading">
               <h2>Danh mục chi tiêu</h2>
               <Button onClick={() => setEdit({ kind: "category" })}>

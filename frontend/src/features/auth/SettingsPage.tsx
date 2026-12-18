@@ -75,7 +75,7 @@ export default function SettingsPage() {
           </section>
         </>
       )}
-      <Card>
+      <Card className="account-settings">
         <h2>{user.fullName}</h2>
         <p>{user.email}</p>
         <ErrorText error={signOut.error} />
@@ -87,7 +87,7 @@ export default function SettingsPage() {
         </div>
       </Card>
       {!mobile && (
-        <>
+        <div className="desk-settings">
           <ReminderSettings />
           <Card className="password-settings">
             <h2>Đổi mật khẩu</h2>
@@ -97,7 +97,7 @@ export default function SettingsPage() {
               <ChangePassword />
             )}
           </Card>
-        </>
+        </div>
       )}
     </>
   );

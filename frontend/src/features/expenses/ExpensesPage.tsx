@@ -45,7 +45,7 @@ function ExpenseList({ month, initial }: { month: string; initial: string }) {
     [search, setSearch] = useState(""),
     [term, setTerm] = useState(""),
     [page, setPage] = useState(1);
-  const [editing, setEditing] = useState<Transaction | "new" | null>(null);
+  const [editing, setEditing] = useState<Transaction | null>(null);
   const params = new URLSearchParams({
     month,
     direction: "out",
@@ -80,7 +80,7 @@ function ExpenseList({ month, initial }: { month: string; initial: string }) {
       return { badge: "warning", cls: "tx-cancelled" };
     if (t.direction === "in") return { badge: "safe", cls: "tx-in" };
     return {
-      badge: t.status === "pending" ? "warning" : "exceeded",
+      badge: t.status === "pending" ? "warning" : "safe",
       cls: "tx-out",
     };
   };
@@ -99,15 +99,13 @@ function ExpenseList({ month, initial }: { month: string; initial: string }) {
     ) : null;
   return (
     <>
-      {!mobile && (
-        <div className="heading">
-          <h1>Chi tiêu & giao dịch</h1>
-          <Button className="primary" onClick={() => setEditing("new")}>
-            + Khoản chi
-          </Button>
-        </div>
-      )}
-      <Card className={mobile ? "pocket-ledger" : ""}>
+      <Card className={mobile ? "pocket-ledger" : "desk-ledger"}>
+        {!mobile && (
+          <div className="heading">
+            <h2>{tx.data ? total + " khoản chi" : "Danh sách khoản chi"}</h2>
+            <MonthTotal month={month} />
+          </div>
+        )}
         <form
           className="filters"
           onSubmit={(e) => {
@@ -197,7 +195,7 @@ function ExpenseList({ month, initial }: { month: string; initial: string }) {
                       "Ngày giờ",
                       "Danh mục",
                       "Nội dung",
-                      "Ngân hàng",
+
                       "Trạng thái",
                       "Số tiền",
                       "Thao tác",
@@ -213,8 +211,16 @@ function ExpenseList({ month, initial }: { month: string; initial: string }) {
                       <tr key={t.id} className={tone.cls}>
                         <td>{dateTime(t.transactionDate)}</td>
                         <td>{cat(t)}</td>
-                        <td>{t.description}</td>
-                        <td>{bank(t)}</td>
+                        <td>
+                          {t.description || "Khoản chi"}
+                          <small>
+                            {t.bankAccountId
+                              ? bank(t)
+                              : t.source === "manual"
+                                ? "Tiền mặt"
+                                : "Chuyển khoản"}
+                          </small>
+                        </td>
                         <td>
                           <Badge className={tone.badge}>
                             {statuses[t.status]}
@@ -230,7 +236,7 @@ function ExpenseList({ month, initial }: { month: string; initial: string }) {
             </div>
           )
         )}
-        {(!mobile || total > 20 || page > 1) && (
+        {(total > 20 || page > 1) && (
           <div className="pager">
             <Button disabled={page === 1} onClick={() => setPage(page - 1)}>
               Trước
@@ -245,12 +251,7 @@ function ExpenseList({ month, initial }: { month: string; initial: string }) {
           </div>
         )}
       </Card>
-      {editing && (
-        <ExpenseForm
-          item={editing === "new" ? undefined : editing}
-          close={() => setEditing(null)}
-        />
-      )}
+      {editing && <ExpenseForm item={editing} close={() => setEditing(null)} />}
     </>
   );
 }

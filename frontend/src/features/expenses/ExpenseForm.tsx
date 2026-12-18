@@ -40,15 +40,14 @@ export function ExpenseForm({
   const save = useWrite(
     (f: FormData) => {
       const datePart = String(f.get("datePart"));
+      const timePart = f.get("timePart") ?? hour + ":" + minute;
       const body = {
         amount: Number(amount),
         direction: "out" as const,
         categoryId: f.get("categoryId"),
         bankAccountId: f.get("bankAccountId") || (item ? null : undefined),
         description: f.get("description"),
-        transactionDate: new Date(
-          `${datePart}T${hour}:${minute}`,
-        ).toISOString(),
+        transactionDate: new Date(`${datePart}T${timePart}`).toISOString(),
       };
       return item
         ? apiClient.patch<Transaction>("/transactions/" + item.id, body)
@@ -59,10 +58,9 @@ export function ExpenseForm({
     (saved) => {
       if (user && saved?.id && saved.transactionDate) {
         updateExpenseLists(user, item, saved);
-        if (mobile)
-          usePeriod.setState({
-            month: monthKey(new Date(saved.transactionDate)),
-          });
+        usePeriod.setState({
+          month: monthKey(new Date(saved.transactionDate)),
+        });
       }
     },
   );
@@ -90,7 +88,12 @@ export function ExpenseForm({
         }}
       >
         <div className={mobile ? "pocket-fields" : "contents"}>
-          <CurrencyInput value={amount} onChange={setAmount} quick />
+          <CurrencyInput
+            autoFocus={!mobile}
+            value={amount}
+            onChange={setAmount}
+            quick
+          />
           {mobile ? (
             <fieldset className="pocket-categories">
               <legend>Danh mục chi</legend>
@@ -128,6 +131,10 @@ export function ExpenseForm({
                 </Link>
               )}
             </fieldset>
+          ) : cats.data?.length === 0 ? (
+            <Link className="btn" to="/budgets?tab=categories" onClick={close}>
+              Tạo danh mục chi đầu tiên
+            </Link>
           ) : (
             <label>
               Danh mục
@@ -170,34 +177,43 @@ export function ExpenseForm({
             />
           </label>
           <div className="field-group">
-            <span className="field-label">Ngày giờ (24h)</span>
+            <span className="field-label">
+              {mobile ? "Ngày giờ (24h)" : "Ngày và giờ chi"}
+            </span>
             <div className="tw-row">
               <input
                 name="datePart"
+                aria-label="Ngày chi"
                 type="date"
                 required
                 defaultValue={initialDate}
                 className="tw-date"
               />
-              <TimeWheelPicker
-                hour={hour}
-                minute={minute}
-                onChange={(h, m) => {
-                  setHour(h);
-                  setMinute(m);
-                }}
-              />
+              {mobile ? (
+                <TimeWheelPicker
+                  hour={hour}
+                  minute={minute}
+                  onChange={(h, m) => {
+                    setHour(h);
+                    setMinute(m);
+                  }}
+                />
+              ) : (
+                <input
+                  type="time"
+                  required
+                  aria-label="Giờ chi"
+                  name="timePart"
+                  defaultValue={initialTime}
+                />
+              )}
             </div>
           </div>
           <ErrorText
             error={save.error || remove.error || cats.error || banks.error}
           />
         </div>
-        <Button
-          className="primary"
-          type="submit"
-          disabled={busy || (mobile && !category)}
-        >
+        <Button className="primary" type="submit" disabled={busy || !category}>
           Lưu khoản chi
         </Button>
         {item && (

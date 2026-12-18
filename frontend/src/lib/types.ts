@@ -68,7 +68,12 @@ export interface Overview {
   spentChangePercent: number | null;
   overallBudget: Budget | null;
   categoryBudgets: Budget[];
-  byCategory: { categoryName: string; color: string; total: number }[];
+  byCategory: {
+    categoryId?: string | null;
+    categoryName: string;
+    color: string;
+    total: number;
+  }[];
   dailyTrend: { date: string; total: number }[];
 }
 export interface Reflection {

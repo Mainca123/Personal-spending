@@ -192,11 +192,10 @@ export default function AuthPage() {
         <div className="gon-copy">
           <h2>Sống gọn mỗi ngày.</h2>
           <p className="gon-lead">
-            Chi tiêu rõ ràng qua VietQR, mục tiêu có hướng, và giữ nhịp việc tốt
-            trong cùng một không gian tối giản.
+            Ghi lại khoản chi, theo dõi mục tiêu và viết nhật ký mỗi ngày.
           </p>
           <div className="gon-mobile-pills" aria-hidden="true">
-            <span>Chi tiêu &amp; QR</span>
+            <span>Sổ chi</span>
             <span>Mục tiêu</span>
             <span>Việc tốt</span>
           </div>
@@ -218,7 +217,10 @@ export default function AuthPage() {
             const schema = z.object({
               email: register
                 ? z.email("Vui lòng nhập email hợp lệ.")
-                : z.string().trim().min(1, "Vui lòng nhập email hoặc tên đăng nhập."),
+                : z
+                    .string()
+                    .trim()
+                    .min(1, "Vui lòng nhập email hoặc tên đăng nhập."),
               password: z
                 .string()
                 .min(
@@ -272,11 +274,7 @@ export default function AuthPage() {
           />
           {error && <p role="alert">{error}</p>}
           <ErrorText error={mutation.error} />
-          <Button
-            type="submit"
-            className="primary"
-            disabled={busy}
-          >
+          <Button type="submit" className="primary" disabled={busy}>
             {mutation.isPending
               ? "Đang xử lý…"
               : register

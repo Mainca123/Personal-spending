@@ -121,6 +121,7 @@
     background: var(--paper);
     padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
   }
+  .pocket-actions .btn:only-child {grid-column:1/-1}
   .pocket-actions {
     display: grid;
     grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr);

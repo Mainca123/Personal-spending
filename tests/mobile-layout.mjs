@@ -11,9 +11,10 @@ await server.listen();
 let browser;
 try {
   browser = await chromium.launch({ channel: "chrome", headless: true });
+  const laptopOnly = process.argv.includes("--laptop");
   const page = await browser.newPage({
-    isMobile: true,
-    hasTouch: true,
+    isMobile: !laptopOnly,
+    hasTouch: !laptopOnly,
     locale: "vi-VN",
     reducedMotion: "reduce",
   });
@@ -249,15 +250,21 @@ try {
           alertCount: { warning: 1, exceeded: 0 },
           overallBudget: overall,
           categoryBudgets: limits,
-          byCategory: [
-            {
-              categoryName: category.name,
-              total: 2945000,
-              color: category.color,
-              percent: 100,
-            },
-          ],
-          dailyTrend: [{ date: "2026-12-18", total: 2945000 }],
+          byCategory: [1200000, 1800000, 520000, 450000, 350000].map(
+            (total, i) => ({
+              categoryId: categories[i].id,
+              categoryName: categories[i].name,
+              color: categories[i].color,
+              total,
+            }),
+          ),
+          dailyTrend: [
+            120, 300, 210, 80, 360, 240, 100, 170, 450, 230, 120, 360, 140, 280,
+            440, 150, 260, 310,
+          ].map((n, i) => ({
+            date: month + "-" + String(i + 1).padStart(2, "0"),
+            total: n * 1000,
+          })),
         },
         budgets: { overall, byCategory: limits },
         "banks/accounts": [
@@ -271,7 +278,7 @@ try {
           },
         ],
         "banks/catalog": [],
-        "goals/summary": { daily: { total: 1, completed: 0 } },
+        "goals/summary": { daily: { total: 3, completed: 1 } },
         goals: goals
           .filter((g) => !scope || g.scope === scope)
           .map((g) =>
@@ -324,7 +331,15 @@ try {
       }[key] ?? [];
     if (key === "goals/g/review") approved = true;
     await r.fulfill({
-      json: { success: true, data, meta: { page: 1, limit: 10, total: 1 } },
+      json: {
+        success: true,
+        data,
+        meta: {
+          page: 1,
+          limit: 20,
+          total: Array.isArray(data) ? data.length : 1,
+        },
+      },
     });
   });
   const report = async (name, w) => {
@@ -405,7 +420,7 @@ try {
     }, value.split(":").map(Number));
     await checkClock(value);
   };
-  for (const width of [320, 360, 390, 414, 430]) {
+  for (const width of laptopOnly ? [] : [320, 360, 390, 414, 430]) {
     const height = width === 360 ? 640 : 760;
     await page.setViewportSize({ width, height });
     for (const name of [
@@ -630,18 +645,130 @@ try {
     await page.getByText("Quên mật khẩu?", { exact: true }).click();
     await report("password", width);
   }
+  resetData();
+  approved = false;
+  const base = "http://127.0.0.1:5188/";
+  const addExpense = page.getByRole("button", {
+    name: "Ghi khoản chi",
+    exact: true,
+  });
+  for (const width of [768, 1024, 1280, 1366, 1440]) {
+    await page.setViewportSize({ width, height: width === 1366 ? 768 : 720 });
+    for (const [route, selector] of [
+      ["", ".desk-recent .pocket-row"],
+      ["expenses", ".desk-ledger tbody"],
+      ["reports", ".desk-share"],
+      ["budgets", ".desk-budgets .row"],
+      ["budgets?tab=categories", ".desk-categories .row"],
+      ["goals", ".desk-goal"],
+      ["reflections", ".desk-journal aside button"],
+      ["settings", ".password-settings"],
+    ]) {
+      await page.goto(base + route);
+      await page.locator(selector).first().waitFor();
+      if (await page.locator('a[href="/qr"],.qr-card,.pocket-dock').count())
+        throw Error("Unexpected scanner or mobile dock");
+      if (
+        (await addExpense.count()) !==
+        Number(
+          [
+            "",
+            "expenses",
+            "reports",
+            "budgets",
+            "budgets?tab=categories",
+          ].includes(route),
+        )
+      )
+        throw Error("Incorrect manual action count for " + route);
+      const overflow = await page.evaluate(() =>
+        [
+          ...document.querySelectorAll(
+            "body,main,.card,.scroll,.period,.topbar,button,nav a",
+          ),
+        ]
+          .filter((e) => e.clientWidth > 0 && e.scrollWidth > e.clientWidth + 2)
+          .map((e) => [e.className, e.scrollWidth - e.clientWidth]),
+      );
+      if (overflow.length)
+        throw Error(width + " " + route + JSON.stringify(overflow));
+      if (width === 1366 && laptopOnly)
+        await page.screenshot({
+          path:
+            "../tests/.qa-tools/laptop-" +
+            (route.split("?")[1] ? "categories" : route || "home") +
+            ".png",
+        });
+    }
+    console.log("Laptop layout OK", width);
+  }
+  if (laptopOnly) {
+    await page.setViewportSize({ width: 620, height: 720 });
+    await page.goto(base + "qr");
+    await page.locator(".pocket-ledger").waitFor();
+    if (await page.locator('a[href="/qr"]').count())
+      throw Error("Scanner on narrow desktop");
+  }
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto(base + "qr");
+  await page.locator(".desk-ledger").waitFor();
+  if (new URL(page.url()).pathname !== "/expenses")
+    throw Error("Scanner accessible");
+  await addExpense.click();
+  const entry = page.locator("dialog[open] .expense-entry");
+  await entry.waitFor();
+  if (
+    !(await entry
+      .locator('input[inputmode="numeric"]')
+      .evaluate((el) => el === document.activeElement))
+  )
+    throw Error("Amount not focused");
+  await page.keyboard.type("75000");
+  await entry.locator("select[name=categoryId]").selectOption("0");
+  await entry.locator("input[name=description]").fill("Ăn trưa");
+  await entry.locator("input[type=time]").fill("14:37");
+  if (laptopOnly)
+    await page.screenshot({ path: "../tests/.qa-tools/laptop-add.png" });
+  const posted = page.waitForRequest(
+    (r) => r.method() === "POST" && r.url().endsWith("/transactions"),
+  );
+  await entry.locator("button[type=submit]").click();
+  const saved = (await posted).postDataJSON();
+  if (
+    saved.direction !== "out" ||
+    saved.amount !== 75000 ||
+    saved.categoryId !== "0" ||
+    new Date(saved.transactionDate).getHours() !== 14 ||
+    new Date(saved.transactionDate).getMinutes() !== 37
+  )
+    throw Error("Manual entry mismatch");
+  await entry.waitFor({ state: "hidden" });
+  await page.goto(base + "reports");
+  await page.locator("a.desk-share").first().click();
+  await page.locator(".desk-ledger tbody").waitFor();
+  if ((await page.getByLabel("Lọc danh mục").inputValue()) !== "0")
+    throw Error("Category link");
   await page.setViewportSize({ width: 1280, height: 850 });
   await page.goto("http://127.0.0.1:5188/");
-  await page.locator(".desktop .kpis").waitFor();
+  await page.locator(".desktop .desk-overview").waitFor();
   if (await page.locator(".pocket-dock").count())
     throw Error("Mobile navigation visible on desktop");
   await page.goto("http://127.0.0.1:5188/goals");
   await page.locator(".desktop .goal-toolbar").first().waitFor();
-  await page.locator(".goal-toolbar button").first().click();
+  await page
+    .getByRole("button", { name: "Thêm mục tiêu", exact: true })
+    .click();
   await page.getByRole("dialog", { name: "Thêm mục tiêu" }).waitFor();
   await page.getByLabel("Đóng", { exact: true }).click();
+  await page.locator(".desk-goals nav button").last().click();
+  const complete = page.getByRole("button", {
+    name: "Đổi trạng thái Chạy liên tục 5 km",
+  });
+  await complete.waitFor();
+  if (!(await complete.isDisabled())) throw Error("Long term goal gate");
   await page.goto("http://127.0.0.1:5188/reflections");
   await page.getByLabel("Việc tốt đã làm").waitFor();
+  await page.getByRole("button", { name: /^Cần cải thiện/ }).click();
   await page.getByLabel("Điều chưa tốt trong ngày").waitFor();
 } finally {
   await browser?.close();

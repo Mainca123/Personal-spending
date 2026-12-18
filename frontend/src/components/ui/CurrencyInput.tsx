@@ -6,6 +6,7 @@ export function CurrencyInput({
   onChange,
   label = "Số tiền (đ)",
   quick = false,
+  autoFocus = false,
   required = true,
   readOnly = false,
 }: {
@@ -13,6 +14,7 @@ export function CurrencyInput({
   onChange: (digits: string) => void;
   label?: string;
   quick?: boolean;
+  autoFocus?: boolean;
   required?: boolean;
   readOnly?: boolean;
 }) {
@@ -24,6 +26,7 @@ export function CurrencyInput({
         {label}
         <input
           type="text"
+          data-initial-focus={autoFocus || undefined}
           inputMode="numeric"
           value={display}
           required={required}

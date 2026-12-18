@@ -1,183 +1,151 @@
-import { lazy, Suspense } from "react";
 import { Link } from "react-router-dom";
-import MobileDashboard from "./MobileDashboard";
+import MobileDashboard, { BudgetHero } from "./MobileDashboard";
 import { useDeviceType } from "../../hooks/useDeviceType";
-import { Wallet, Target, Flame, ChartPie, TriangleAlert } from "lucide-react";
+import { Target, BookOpen, ChevronRight } from "lucide-react";
 import { Card, Empty, ErrorText } from "../../components/ui";
+import { AdviceLink, MobileTransactions } from "../../components/MobileFinance";
+import { CategoryMark } from "../../components/CategoryMark";
 import {
   useData,
   usePeriod,
   useGoalSummary,
   useTodayReflection,
 } from "../../lib/data";
-import { dateTime, money } from "../../lib/format";
-import type { Overview, Transaction } from "../../lib/types";
-import { BudgetMeter } from "../budgets/BudgetMeter";
+import { dateKey, money } from "../../lib/format";
+import type { Category, Overview, Transaction } from "../../lib/types";
 import { BudgetReminder } from "../budgets/BudgetReminder";
-const Charts = lazy(() => import("../../components/FinanceCharts"));
-const TodayGoalsWidget = lazy(() =>
-  import("./widgets/TodayGoalsWidget").then((m) => ({
-    default: m.TodayGoalsWidget,
-  })),
-);
-const TodayReflectionWidget = lazy(() =>
-  import("./widgets/TodayReflectionWidget").then((m) => ({
-    default: m.TodayReflectionWidget,
-  })),
-);
+
 export default function DashboardPage() {
   return useDeviceType().mobile ? <MobileDashboard /> : <DesktopDashboard />;
 }
 function DesktopDashboard() {
-  const month = usePeriod((s) => s.month),
-    stats = useData<Overview>("/stats/overview?month=" + month);
+  const month = usePeriod((s) => s.month);
+  const stats = useData<Overview>("/stats/overview?month=" + month);
   const goals = useGoalSummary(month),
     reflection = useTodayReflection();
   const recent = useData<Transaction[]>(
     "/transactions?month=" + month + "&direction=out&limit=5",
   );
-  const s = stats.data,
-    budgets = s
-      ? [...(s.overallBudget ? [s.overallBudget] : []), ...s.categoryBudgets]
-      : [];
-  const caps = budgets.filter((b) => b.budgetType !== "min");
-  const exceeded = caps.filter((b) => b.alertLevel === "exceeded").length,
-    warnings = caps.filter((b) => b.alertLevel === "warning").length;
-  const overall = s?.overallBudget;
-  const overallMinimum = overall?.budgetType === "min";
-  const kpis = [
-    {
-      icon: Wallet,
-      title: "Tổng chi tháng",
-      value: s ? money(s.totalSpent) : "—",
-      detail:
-        s?.spentChangePercent != null
-          ? (s.spentChangePercent > 0 ? "+" : "") +
-            s.spentChangePercent +
-            "% so với tháng trước"
-          : "So với tháng trước: —",
-    },
-    {
-      icon: ChartPie,
-      title: overallMinimum
-        ? "Còn thiếu để đạt tối thiểu"
-        : "Ngân sách còn lại",
-      value: overall
-        ? money(
-            overallMinimum
-              ? Math.max(0, overall.remainingAmount)
-              : overall.remainingAmount,
-          )
-        : "—",
-      detail: overall
-        ? (overallMinimum ? "Tối thiểu " : "Hạn mức ") +
-          money(overall.amountLimit)
-        : "Chưa đặt ngân sách chung",
-    },
-    {
-      icon: Target,
-      title: "Mục tiêu hôm nay",
-      value: goals.data
-        ? goals.data.daily.completed + " / " + goals.data.daily.total
-        : "—",
-      detail: "Mục tiêu đã hoàn thành",
-    },
-    {
-      icon: Flame,
-      title: "Chuỗi việc tốt",
-      value: reflection.data
-        ? reflection.data.stats.currentStreak + " ngày"
-        : "—",
-      detail: reflection.data
-        ? reflection.data.stats.totalPoints + " điểm tích lũy"
-        : "Điểm tích lũy: —",
-    },
-  ];
+  const cats = useData<Category[]>("/categories");
+  const daily = goals.data?.daily;
+  const streak = reflection.data?.stats;
+  const data = stats.data;
+  const budgets = data?.categoryBudgets ?? [];
+  const all = data?.overallBudget ? [data.overallBudget, ...budgets] : budgets;
+  const ranked = [...budgets]
+    .sort((a, b) => b.percentUsed - a.percentUsed)
+    .slice(0, 3);
   return (
     <>
-      <h1>Tổng quan</h1>
-      <ErrorText error={stats.error || goals.error || reflection.error} />
-      <div className="kpis">
-        {kpis.map((k) => (
-          <Card key={k.title}>
-            <k.icon size={21} />
-            <p>{k.title}</p>
-            <strong>{k.value}</strong>
-            <small>{k.detail}</small>
-          </Card>
-        ))}
-      </div>
-      {s && <BudgetReminder month={month} budgets={budgets} showLink />}
-      {exceeded + warnings > 0 && (
-        <div className={"notice " + (exceeded ? "exceeded" : "warning")}>
-          <TriangleAlert size={19} />
-          {[
-            exceeded && exceeded + " ngân sách đã vượt hạn mức",
-            warnings && warnings + " ngân sách sắp vượt",
-          ]
-            .filter(Boolean)
-            .join(" · ")}{" "}
-          <Link to="/budgets">Xem ngân sách</Link>
-        </div>
-      )}
-      <div className="dashboard-grid">
-        <Card>
-          {s ? (
-            <Suspense fallback="Đang tải biểu đồ…">
-              <Charts stats={s} />
-            </Suspense>
-          ) : (
+      <ErrorText
+        error={
+          stats.error ||
+          goals.error ||
+          reflection.error ||
+          recent.error ||
+          cats.error
+        }
+      />
+      <div className="desk-overview">
+        <BudgetHero month={month} data={data} />
+        <Card className="desk-today">
+          <div className="heading">
+            <h2>Hôm nay</h2>
+            <small>{dateKey().split("-").reverse().join("/")}</small>
+          </div>
+          <Link to="/goals">
+            <span className="pocket-symbol">
+              <Target size={20} />
+            </span>
+            <b>Mục tiêu</b>
+            <span>
+              {daily
+                ? daily.total
+                  ? daily.completed + " / " + daily.total + " đã xong"
+                  : "Thêm mục tiêu"
+                : "—"}
+            </span>
+            <ChevronRight size={16} />
+          </Link>
+          <Link to="/reflections">
+            <span className="pocket-symbol" data-tone="book">
+              <BookOpen size={19} />
+            </span>
+            <b>Nhật ký</b>
+            <span>
+              {streak ? "Chuỗi " + streak.currentStreak + " ngày" : "—"}
+            </span>
+            <ChevronRight size={16} />
+          </Link>
+        </Card>
+        <Card className="desk-recent">
+          <div className="heading">
+            <h2>Khoản chi gần đây</h2>
+            <Link to="/expenses">
+              Xem sổ chi <ChevronRight size={16} />
+            </Link>
+          </div>
+          <MobileTransactions
+            rows={recent.data ?? []}
+            categories={cats.data ?? []}
+            compact
+          />
+          {recent.isLoading && <Empty>Đang tải khoản chi…</Empty>}
+          {recent.data?.length === 0 && (
             <Empty>
-              {stats.isLoading ? "Đang tải thống kê…" : "Chưa có thống kê."}
+              Tháng này chưa có khoản chi. Chọn “Ghi khoản chi” để bắt đầu.
             </Empty>
           )}
         </Card>
-        <Card>
+        <Card className="desk-limits">
           <div className="heading">
-            <h2>Theo dõi ngân sách</h2>
-            <Link to="/budgets">Quản lý</Link>
+            <h2>Ngân sách theo danh mục</h2>
+            <Link to="/budgets">
+              Quản lý <ChevronRight size={16} />
+            </Link>
           </div>
-          {budgets.length
-            ? budgets.map((b) => <BudgetMeter key={b.id} budget={b} />)
-            : s && <Empty>Chưa đặt ngân sách tháng này.</Empty>}
+          {ranked.map((b) => (
+            <Link
+              key={b.id}
+              className="desk-meter"
+              to={
+                b.categoryId
+                  ? "/expenses?category=" + encodeURIComponent(b.categoryId)
+                  : "/budgets"
+              }
+            >
+              <CategoryMark
+                category={cats.data?.find((c) => c.id === b.categoryId)}
+              />
+              <span className="pocket-copy">
+                <strong>{b.categoryName}</strong>
+                <progress
+                  max={100}
+                  value={Math.min(100, b.percentUsed)}
+                  className={b.alertLevel}
+                  aria-label={b.categoryName}
+                />
+                <small>
+                  {b.budgetType === "min" ? "Tối thiểu · " : ""}
+                  {money(b.spentAmount)} / {money(b.amountLimit)}
+                </small>
+              </span>
+              <b className={b.alertLevel}>{Math.floor(b.percentUsed)}%</b>
+            </Link>
+          ))}
+          {!ranked.length && (
+            <Empty>
+              {stats.isLoading ? (
+                "Đang tải…"
+              ) : (
+                <Link to="/budgets">Đặt ngân sách theo danh mục</Link>
+              )}
+            </Empty>
+          )}
+          {data && <AdviceLink budgets={all} />}
         </Card>
       </div>
-      <div className="columns">
-        <Suspense fallback="Đang tải mục tiêu…">
-          <TodayGoalsWidget />
-        </Suspense>
-        <Suspense fallback="Đang tải nhật ký…">
-          <TodayReflectionWidget />
-        </Suspense>
-      </div>
-      <Card>
-        <div className="heading">
-          <h2>Giao dịch gần đây</h2>
-          <Link to="/expenses">Xem tất cả</Link>
-        </div>
-        <ErrorText error={recent.error} />
-        {recent.data?.map((t) => {
-          const cls =
-            t.status === "cancelled"
-              ? "tx-cancelled"
-              : t.direction === "in"
-                ? "tx-in"
-                : "tx-out";
-          return (
-            <article className={"tx " + cls} key={t.id}>
-              <div>
-                <strong>{t.description || "Giao dịch"}</strong>
-                <small>{dateTime(t.transactionDate)}</small>
-              </div>
-              <b className={"tx-amount " + cls}>
-                {t.direction === "in" ? "+" : "−"}
-                {money(t.amount)}
-              </b>
-            </article>
-          );
-        })}
-        {recent.data?.length === 0 && <Empty>Chưa có giao dịch.</Empty>}
-      </Card>
+      {data && <BudgetReminder month={month} budgets={all} showLink />}
     </>
   );
 }

@@ -37,17 +37,14 @@ function Landscape() {
     </svg>
   );
 }
-export default function MobileDashboard() {
-  const month = usePeriod((s) => s.month);
-  const stats = useData<Overview>("/stats/overview?month=" + month);
-  const recent = useData<Transaction[]>(
-    "/transactions?month=" + month + "&direction=out&limit=2",
-  );
-  const cats = useData<Category[]>("/categories");
-  const goals = useGoalSummary(month);
-  const day = goals.data?.daily;
-  const data = stats.data,
-    overall = data?.overallBudget;
+export function BudgetHero({
+  month,
+  data,
+}: {
+  month: string;
+  data?: Overview;
+}) {
+  const overall = data?.overallBudget;
   const minimum = overall?.budgetType === "min";
   const title = !overall
     ? "Tổng chi tháng"
@@ -63,6 +60,58 @@ export default function MobileDashboard() {
       ? overall.spentAmount
       : Math.abs(overall.remainingAmount)
     : data?.totalSpent;
+
+  return (
+    <Link className="pocket-hero" to="/budgets">
+      <Landscape />
+      <span className="pocket-caption">
+        Ngân sách tháng {Number(month.slice(5))}/{month.slice(0, 4)}{" "}
+        <ChevronRight size={15} />
+      </span>
+      <span>{title}</span>
+      <strong
+        className={
+          "pocket-amount" + (amount && amount >= 100000000 ? " large" : "")
+        }
+      >
+        {amount == null ? "—" : money(amount)}
+      </strong>
+      {overall ? (
+        <>
+          <progress
+            aria-label="Tỷ lệ đã chi"
+            max={100}
+            value={Math.min(100, overall.percentUsed)}
+          />
+          <span className="pocket-sums">
+            <span>
+              Đã chi <b>{money(overall.spentAmount)}</b>
+            </span>
+            <span>
+              {minimum ? "Tối thiểu" : "Tổng"} {money(overall.amountLimit)}
+            </span>
+          </span>
+        </>
+      ) : (
+        <b className="pocket-setup">
+          {data ? "Đặt ngân sách tháng" : "Đang tải ngân sách…"}{" "}
+          <ChevronRight size={16} />
+        </b>
+      )}
+    </Link>
+  );
+}
+export default function MobileDashboard() {
+  const month = usePeriod((s) => s.month);
+  const stats = useData<Overview>("/stats/overview?month=" + month);
+  const recent = useData<Transaction[]>(
+    "/transactions?month=" + month + "&direction=out&limit=2",
+  );
+  const cats = useData<Category[]>("/categories");
+  const goals = useGoalSummary(month);
+  const day = goals.data?.daily;
+  const data = stats.data,
+    overall = data?.overallBudget;
   const rows = recent.data ?? [];
   const today =
     rows.length > 0 &&
@@ -72,43 +121,7 @@ export default function MobileDashboard() {
       <ErrorText
         error={stats.error || recent.error || goals.error || cats.error}
       />
-      <Link className="pocket-hero" to="/budgets">
-        <Landscape />
-        <span className="pocket-caption">
-          Ngân sách tháng {Number(month.slice(5))}/{month.slice(0, 4)}{" "}
-          <ChevronRight size={15} />
-        </span>
-        <span>{title}</span>
-        <strong
-          className={
-            "pocket-amount" + (amount && amount >= 100000000 ? " large" : "")
-          }
-        >
-          {amount == null ? "—" : money(amount)}
-        </strong>
-        {overall ? (
-          <>
-            <progress
-              aria-label="Tỷ lệ đã chi"
-              max={100}
-              value={Math.min(100, overall.percentUsed)}
-            />
-            <span className="pocket-sums">
-              <span>
-                Đã chi <b>{money(overall.spentAmount)}</b>
-              </span>
-              <span>
-                {minimum ? "Tối thiểu" : "Tổng"} {money(overall.amountLimit)}
-              </span>
-            </span>
-          </>
-        ) : (
-          <b className="pocket-setup">
-            {data ? "Đặt ngân sách tháng" : "Đang tải ngân sách…"}{" "}
-            <ChevronRight size={16} />
-          </b>
-        )}
-      </Link>
+      <BudgetHero month={month} data={data} />
       {data && (
         <AdviceLink
           budgets={
@@ -128,8 +141,7 @@ export default function MobileDashboard() {
         {recent.data && !rows.length && (
           <div className="pocket-list">
             <Empty>
-              Tháng này chưa có khoản chi. Chọn “Ghi khoản chi” hoặc “Quét QR”
-              để bắt đầu.
+              Tháng này chưa có khoản chi. Chọn “Ghi khoản chi” để bắt đầu.
             </Empty>
           </div>
         )}

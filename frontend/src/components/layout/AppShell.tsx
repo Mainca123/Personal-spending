@@ -8,30 +8,28 @@ import {
   useSearchParams,
 } from "react-router-dom";
 import {
-  WalletCards,
+  CalendarDays,
   House,
   ReceiptText,
   Wallet,
   BookOpen,
   SlidersHorizontal,
   LayoutDashboard,
-  List,
+  ChartNoAxesCombined,
   ChartPie,
   ScanLine,
   Landmark,
   Target,
-  Heart,
   Settings,
   ChevronLeft,
   ChevronRight,
   Plus,
-  Flame,
   Mail,
 } from "lucide-react";
 import { useDeviceType } from "../../hooks/useDeviceType";
 import { useAuth } from "../../lib/api";
 import { env } from "../../lib/env";
-import { useTodayReflection, usePeriod } from "../../lib/data";
+import { usePeriod } from "../../lib/data";
 import { Button } from "../ui";
 import { ExpenseForm } from "../../features/expenses/ExpenseForm";
 import { ReturnDialog } from "../../features/qr-scanner/ReturnDialog";
@@ -40,17 +38,22 @@ const items = [
   { to: "/", icon: LayoutDashboard, label: "Tổng quan", title: "Tổng quan" },
   {
     to: "/expenses",
-    icon: List,
-    label: "Chi tiêu",
-    title: "Chi tiêu & giao dịch",
+    icon: ReceiptText,
+    label: "Sổ chi",
+    title: "Sổ chi",
   },
   {
     to: "/budgets",
     icon: ChartPie,
     label: "Ngân sách",
-    title: "Ngân sách & danh mục",
+    title: "Ngân sách",
   },
-  { to: "/qr", icon: ScanLine, label: "Quét QR", title: "Quét VietQR" },
+  {
+    to: "/reports",
+    icon: ChartNoAxesCombined,
+    label: "Báo cáo",
+    title: "Báo cáo chi tiêu",
+  },
   {
     to: "/banks",
     icon: Landmark,
@@ -60,26 +63,34 @@ const items = [
   { to: "/goals", icon: Target, label: "Mục tiêu", title: "Mục tiêu" },
   {
     to: "/reflections",
-    icon: Heart,
-    label: "Việc tốt",
-    title: "Việc tốt mỗi ngày",
+    icon: BookOpen,
+    label: "Nhật ký",
+    title: "Nhật ký",
   },
   { to: "/settings", icon: Settings, label: "Cài đặt", title: "Cài đặt" },
 ];
 
-const financeItems = items.slice(0, 5);
+const financeItems = items.slice(0, 4);
 const growthItems = items.slice(5, 7);
 const settingsItem = items[7];
 
+function BrandIcon() {
+  return (
+    <svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true">
+      <rect width="32" height="32" rx="11" fill="#10483e" />
+      <path d="M8 10Q20 11 25 5Q25 24 11 23Q6 21 8 10" fill="#d1fb98" />
+      <path
+        d="M7 26 19 14"
+        stroke="#10483e"
+        strokeWidth="2.5"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
 function NavItem({ item }: { item: (typeof items)[number] }) {
   return (
-    <NavLink
-      end
-      to={item.to}
-      className={({ isActive }) =>
-        (isActive ? "active " : "") + (item.to === "/qr" ? "scan" : "")
-      }
-    >
+    <NavLink end to={item.to}>
       <item.icon size={18} />
       <span>{item.label}</span>
     </NavLink>
@@ -90,9 +101,7 @@ export function DesktopSidebar() {
   return (
     <aside className="sidebar">
       <Link className="brand" to="/">
-        <span className="sidebar-mark">
-          <WalletCards size={18} />
-        </span>
+        <BrandIcon />
         <span>{env.appName}</span>
       </Link>
       <nav className="sidebar-nav">
@@ -109,6 +118,7 @@ export function DesktopSidebar() {
           ))}
         </div>
         <div className="sidebar-bottom">
+          <NavItem item={items[4]} />
           <NavItem item={settingsItem} />
         </div>
       </nav>
@@ -135,7 +145,9 @@ function MobileHeader() {
     ? "Gợi ý chi tiêu"
     : pathname === "/settings" && params.get("tab") === "mail"
       ? "Lịch nhắc"
-      : tab?.label || items.find((i) => i.to === pathname)?.title;
+      : pathname === "/qr"
+        ? "Quét VietQR"
+        : tab?.label || items.find((i) => i.to === pathname)?.title;
   return (
     <header className="pocket-header">
       {back && (
@@ -162,16 +174,7 @@ function MobileHeader() {
       )}
       {pathname === "/" ? (
         <h1 className="pocket-logo">
-          <svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true">
-            <rect width="32" height="32" rx="11" fill="#10483e" />
-            <path d="M8 10Q20 11 25 5Q25 24 11 23Q6 21 8 10" fill="#d1fb98" />
-            <path
-              d="M7 26 19 14"
-              stroke="#10483e"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-            />
-          </svg>
+          <BrandIcon />
           Gọn
         </h1>
       ) : (
@@ -188,6 +191,7 @@ function MobileHeader() {
 }
 
 function MobileBottomNav({ add, quick }: { add: () => void; quick: boolean }) {
+  const { showScanner } = useDeviceType();
   return (
     <div className="pocket-dock">
       {quick && (
@@ -196,10 +200,12 @@ function MobileBottomNav({ add, quick }: { add: () => void; quick: boolean }) {
             <Plus size={21} />
             Ghi khoản chi
           </Button>
-          <Link className="btn" to="/qr">
-            <ScanLine size={21} />
-            Quét QR
-          </Link>
+          {showScanner && (
+            <Link className="btn" to="/qr">
+              <ScanLine size={21} />
+              Quét QR
+            </Link>
+          )}
         </div>
       )}
       <nav className="bottom" aria-label="Điều hướng chính">
@@ -230,7 +236,8 @@ function Period() {
       </Button>
       <div className="month-field">
         <span aria-hidden="true">
-          {month.slice(5)}/{month.slice(0, 4)}
+          <CalendarDays size={16} /> Tháng {Number(month.slice(5))}/
+          {month.slice(0, 4)}
         </span>
         <input
           aria-label="Chọn tháng"
@@ -260,7 +267,7 @@ export default function AppShell() {
   useEffect(() => {
     if (mobile) window.scrollTo(0, 0);
   }, [mobile, pathname, search]);
-  const reflection = useTodayReflection();
+  const finance = financeItems.some((item) => item.to === pathname);
   const currentTitle =
     items.find((i) =>
       i.to === "/" ? pathname === "/" : pathname.startsWith(i.to),
@@ -276,30 +283,16 @@ export default function AppShell() {
           <header className="topbar">
             <div className="topbar-left">
               <h1 className="topbar-title">{currentTitle}</h1>
-              <Period />
             </div>
             <div className="actions">
-              <span className="streak">
-                <Flame size={16} />
-                {reflection.data
-                  ? reflection.data.stats.currentStreak +
-                    " ngày · " +
-                    reflection.data.stats.totalPoints +
-                    " điểm"
-                  : "—"}
-              </span>
-              <Link className="btn" to="/qr">
-                <ScanLine size={16} /> Quét QR
-              </Link>
-
-              <Button
-                className="primary"
-                aria-label="Ghi chi tiêu"
-                onClick={() => setAdd(true)}
-              >
-                <Plus size={18} />
-                Ghi chi tiêu
-              </Button>
+              {finance && (
+                <>
+                  <Period />
+                  <Button className="primary" onClick={() => setAdd(true)}>
+                    <Plus size={18} /> Ghi khoản chi
+                  </Button>
+                </>
+              )}
               <Link
                 className="avatar"
                 aria-label="Cài đặt tài khoản"

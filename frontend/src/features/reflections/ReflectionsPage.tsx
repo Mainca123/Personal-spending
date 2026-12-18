@@ -96,6 +96,7 @@ export default function ReflectionsPage() {
   const { mobile } = useDeviceType();
   const [date, setDate] = useState(() => dateKey());
   const journal = useJournal(date);
+  const [kind, setKind] = useState<"good" | "bad">("good");
   const day = journal.data;
   if (mobile) {
     if (!day)
@@ -118,66 +119,84 @@ export default function ReflectionsPage() {
     );
   }
   return (
-    <div className="space-y-5 text-slate-900">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-3xl font-semibold tracking-tight">
-          Nhật ký việc tốt
-        </h1>
-        <PeriodPicker value={date} onChange={setDate} max={dateKey()} />
-      </header>
-      {journal.isError && (
-        <button onClick={() => journal.refetch()}>
-          Chưa tải được nhật ký · Thử lại
-        </button>
-      )}
-      {journal.isPending && <p>Đang tải nhật ký…</p>}
-      {day && (
-        <>
-          <section className="rounded-2xl bg-teal-950 p-5 text-white">
-            <dl className="grid gap-4 sm:grid-cols-3">
+    <div className="desk-journal">
+      <div className="desk-entries">
+        <header className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-3xl font-semibold tracking-tight">
+            Nhật ký việc tốt
+          </h1>
+          <PeriodPicker value={date} onChange={setDate} max={dateKey()} />
+        </header>
+        {journal.isError && (
+          <button onClick={() => journal.refetch()}>
+            Chưa tải được nhật ký · Thử lại
+          </button>
+        )}
+        {journal.isPending && <p>Đang tải nhật ký…</p>}
+        {day && (
+          <>
+            <div className="chips">
+              {(["good", "bad"] as const).map((type) => (
+                <button
+                  key={type}
+                  className={"btn " + (kind === type ? "primary" : "")}
+                  aria-pressed={kind === type}
+                  onClick={() => setKind(type)}
+                >
+                  {type === "good" ? "Việc tốt" : "Cần cải thiện"} (
+                  {day[type].length})
+                </button>
+              ))}
+            </div>
+            {(["good", "bad"] as const).map((type) => (
+              <div key={type} hidden={kind !== type}>
+                <JournalSection key={date + type} day={day} type={type} />
+              </div>
+            ))}
+          </>
+        )}
+      </div>
+      <aside>
+        {day && (
+          <section className="desk-streak">
+            <dl>
               {[
+                { label: "Điểm", value: day.stats.totalPoints, icon: Star },
                 {
-                  label: "Tổng điểm tích lũy",
-                  value: day.stats.totalPoints,
-                  icon: Star,
-                },
-                {
-                  label: "Chuỗi hiện tại",
+                  label: "Chuỗi",
                   value: day.stats.currentStreak + " ngày",
                   icon: Flame,
                 },
                 {
-                  label: "Kỷ lục chuỗi",
+                  label: "Kỷ lục",
                   value: day.stats.longestStreak + " ngày",
                   icon: Award,
                 },
               ].map(({ label, value, icon: Icon }) => (
                 <div key={label}>
-                  <dt className="flex items-center gap-2 text-sm text-teal-100">
-                    <Icon size={16} />
+                  <dt>
+                    <Icon size={15} />
                     {label}
                   </dt>
-                  <dd className="text-2xl font-semibold">{value}</dd>
+                  <dd>{value}</dd>
                 </div>
               ))}
             </dl>
-            <p className="mt-4 border-t border-teal-700 pt-3">
-              {date === dateKey() ? "Hôm nay" : date} ·{" "}
+            <p>
+              {date === dateKey()
+                ? "Hôm nay"
+                : date.split("-").reverse().join("/")}{" "}
+              ·{" "}
               {day.isDayComplete
-                ? "Hoàn thiện nhật ký ngày ★"
+                ? "Đã hoàn thiện nhật ký"
                 : day.isGoodQualified
-                  ? "Đã giữ chuỗi ✓"
+                  ? "Đã giữ chuỗi"
                   : "Chưa đạt chuẩn"}
             </p>
           </section>
-          <div className="grid items-start gap-4 lg:grid-cols-2">
-            {(["good", "bad"] as const).map((type) => (
-              <JournalSection key={date + type} day={day} type={type} />
-            ))}
-          </div>
-        </>
-      )}
-      <Calendar selected={date} onSelect={setDate} />
+        )}
+        <Calendar selected={date} onSelect={setDate} />
+      </aside>
     </div>
   );
 }
