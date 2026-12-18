@@ -65,11 +65,56 @@ try {
     direction: "out",
     source: "manual",
   };
+  const categories = [
+    category,
+    ...[
+      "Ăn uống",
+      "Di chuyển",
+      "Mua sắm",
+      "Sức khỏe",
+      "Học tập",
+      "Giải trí",
+      "Khác",
+    ].map((name, i) => ({ ...category, id: String(i), name })),
+  ];
+  const overall = {
+    ...budget,
+    id: "total",
+    categoryId: null,
+    categoryName: null,
+    amountLimit: 7500000,
+    spentAmount: 4320000,
+    remainingAmount: 3180000,
+    percentUsed: 57.6,
+    alertLevel: "safe",
+  };
+  const meals = {
+    ...budget,
+    id: "meals",
+    categoryId: "0",
+    categoryName: "Ăn uống",
+    amountLimit: 2000000,
+    spentAmount: 1800000,
+    remainingAmount: 200000,
+    percentUsed: 90,
+  };
+  const limits = [
+    meals,
+    {
+      ...budget,
+      amountLimit: 1900000,
+      spentAmount: 1200000,
+      remainingAmount: 700000,
+      percentUsed: 63,
+      alertLevel: "safe",
+    },
+  ];
   let approved = false;
   await page.addInitScript(
-    (user) => location.pathname === "/login"
-      ? localStorage.removeItem("gon_user_hint")
-      : localStorage.setItem("gon_user_hint", JSON.stringify(user)),
+    (user) =>
+      location.pathname === "/login"
+        ? localStorage.removeItem("gon_user_hint")
+        : localStorage.setItem("gon_user_hint", JSON.stringify(user)),
     user,
   );
   await page.route("**/*", async (r) => {
@@ -81,15 +126,31 @@ try {
     const data =
       {
         "auth/refresh": { user, accessToken: "sample" },
-        categories: [category],
-        transactions: [tx],
+        categories,
+        transactions: [
+          {
+            ...tx,
+            id: "lunch",
+            amount: 55000,
+            categoryId: "0",
+            description: "Cơm trưa",
+          },
+          {
+            ...tx,
+            id: "ride",
+            amount: 35000,
+            categoryId: "1",
+            description: "Đi làm",
+          },
+          tx,
+        ].slice(0, Number(url.searchParams.get("limit") ?? 20)),
         "stats/overview": {
-          totalSpent: 12500000,
+          totalSpent: overall.spentAmount,
           previousMonthSpent: 3500000,
           spentChangePercent: 22.5,
           alertCount: { warning: 1, exceeded: 0 },
-          overallBudget: { ...budget, categoryId: null },
-          categoryBudgets: [budget],
+          overallBudget: overall,
+          categoryBudgets: limits,
           byCategory: [
             {
               categoryName: category.name,
@@ -100,7 +161,7 @@ try {
           ],
           dailyTrend: [{ date: "2026-12-18", total: 2945000 }],
         },
-        budgets: { overall: null, byCategory: [budget] },
+        budgets: { overall, byCategory: limits },
         "banks/accounts": [
           {
             id: "acc",
@@ -214,7 +275,8 @@ try {
       });
   };
   for (const width of [320, 360, 390, 430]) {
-    await page.setViewportSize({ width, height: 760 });
+    const height = width === 360 ? 640 : 760;
+    await page.setViewportSize({ width, height });
     for (const name of [
       "",
       "expenses",
@@ -228,18 +290,48 @@ try {
     ]) {
       approved = false;
       await page.goto("http://127.0.0.1:5188/" + name);
-      await page.locator("main h1").first().waitFor({ timeout: 8000 });
+      await page
+        .locator(".pocket-header h1")
+        .first()
+        .waitFor({ timeout: 8000 });
+      await page
+        .locator("main > :not(p):visible")
+        .first()
+        .waitFor({ timeout: 8000 });
       await report(name.split("?")[1] ? "categories" : name || "home", width);
       if (name === "expenses") {
-        if (
-          await page
-            .locator("article.tx .btn")
-            .first()
-            .evaluate((el) => el.getBoundingClientRect().height > 52)
-        )
-          throw Error("Wrapped edit label");
-        await page.getByLabel("Ghi chi tiêu").first().click();
+        await page.locator(".pocket-row").first().click();
+        await page.getByRole("dialog", { name: "Sửa khoản chi" }).waitFor();
+        await page.getByLabel("Đóng", { exact: true }).click();
+        await page.getByText("Tìm & lọc").click();
+        await report("filter", width);
+        await page.getByRole("button", { name: "Ghi khoản chi" }).click();
+        await page.getByLabel("Ăn uống", { exact: true }).check();
+        await page.getByText("+50k", { exact: true }).click();
         await report("expense", width);
+        const dateField = page.locator('dialog input[name="datePart"]');
+        await dateField.scrollIntoViewIfNeeded();
+        const dateBounds = await dateField.boundingBox();
+        const saveBounds = await page.getByText("Lưu khoản chi").boundingBox();
+        if (
+          !dateBounds ||
+          !saveBounds ||
+          dateBounds.y + dateBounds.height > saveBounds.y ||
+          saveBounds.y + saveBounds.height > height
+        )
+          throw Error("Expense date or save button covered");
+        await report("expense-date", width);
+        const submit = page.waitForRequest(
+          (r) => r.method() === "POST" && r.url().endsWith("/transactions"),
+        );
+        await page.getByText("Lưu khoản chi").click();
+        const payload = (await submit).postDataJSON();
+        if (
+          payload.amount !== 50000 ||
+          payload.categoryId !== "0" ||
+          payload.direction !== "out"
+        )
+          throw Error("Wrong expense data");
       }
       if (name === "goals") {
         await page.getByRole("button", { name: "Thêm", exact: true }).click();
@@ -261,6 +353,7 @@ try {
         await report("review", width);
       }
       if (name === "settings") {
+        await page.getByText("Nhắc việc qua email").click();
         await page.getByLabel("Nhắc tôi mỗi ngày").check();
         await page.getByLabel("Chọn giờ 24h").first().click();
         await page.getByText("Xong", { exact: true }).scrollIntoViewIfNeeded();
@@ -268,11 +361,21 @@ try {
         await page.getByText("Xong", { exact: true }).click();
         await page.getByText("Lưu lịch nhắc").scrollIntoViewIfNeeded();
         await report("mail", width);
-        const request = page.waitForRequest(r => r.method() === "PATCH" && r.url().endsWith("/reminders"));
+        const request = page.waitForRequest(
+          (r) => r.method() === "PATCH" && r.url().endsWith("/reminders"),
+        );
         await page.getByText("Lưu lịch nhắc").click();
-        if (!(await request).postDataJSON().enabled) throw Error("Reminder opt-in failed");
+        if (!(await request).postDataJSON().enabled)
+          throw Error("Reminder opt-in failed");
       }
       if (name === "budgets") {
+        await page.getByText("Biểu đồ chi tiêu", { exact: true }).click();
+        await page
+          .locator(".recharts-surface:visible")
+          .first()
+          .scrollIntoViewIfNeeded();
+        await report("chart", width);
+        await page.getByText("Xem gợi ý chi tiêu của AI").click();
         await page.getByText("Phân tích bằng AI").click();
         await page.getByText("Xem và chỉnh hạn mức").scrollIntoViewIfNeeded();
         await report("advice", width);
@@ -289,26 +392,26 @@ try {
         await report("limit", width);
       }
       if (!name) {
-        if (
-          await page
-            .locator(".topbar")
-            .evaluate(
-              (el) =>
-                el.querySelector(".period").getBoundingClientRect().right >
-                el.querySelector(".actions").getBoundingClientRect().left,
-            )
-        )
-          throw Error("Month picker overlaps actions");
-        await page.getByLabel("Tháng sau").first().click();
-        await page.getByLabel("Tháng trước").first().click();
+        if ((await page.locator(".bottom a").count()) !== 5)
+          throw Error("Missing tabs");
+        await page.getByText("3.180.000đ", { exact: true }).waitFor();
+        await page.getByText("Quét QR", { exact: true }).click();
+        await page.locator(".qr-card").waitFor();
+        await page.getByLabel("Quay lại").click();
+        await page.locator(".pocket-hero").waitFor();
       }
     }
     await page.goto("http://127.0.0.1:5188/login");
     await page.locator(".auth-panel").waitFor();
     await report("login", width);
-    await page.getByText("Quên mật khẩu?", {exact:true}).click();
+    await page.getByText("Quên mật khẩu?", { exact: true }).click();
     await report("password", width);
   }
+  await page.setViewportSize({ width: 1280, height: 850 });
+  await page.goto("http://127.0.0.1:5188/");
+  await page.locator(".desktop .kpis").waitFor();
+  if (await page.locator(".pocket-dock").count())
+    throw Error("Mobile navigation visible on desktop");
 } finally {
   await browser?.close();
   await server.close();

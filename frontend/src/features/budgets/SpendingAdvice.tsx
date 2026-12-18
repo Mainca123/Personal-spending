@@ -1,4 +1,5 @@
 import { Sparkles } from "lucide-react";
+import { Link } from "react-router-dom";
 import { useMutation } from "@tanstack/react-query";
 import { Button, Card, ErrorText } from "../../components/ui";
 import { apiClient } from "../../lib/api";
@@ -57,6 +58,14 @@ export function SpendingAdvice({
                 {item.categoryName} · {money(item.amountLimit)}
               </strong>
               <p>{item.reason}</p>
+              {item.categoryId && (
+                <Link
+                  className="pocket-link"
+                  to={"/expenses?category=" + item.categoryId}
+                >
+                  Xem các khoản chi
+                </Link>
+              )}
               <Button onClick={() => choose(item)}>Xem và chỉnh hạn mức</Button>
             </div>
           ))}

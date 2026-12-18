@@ -5,6 +5,7 @@ import App from "./App";
 import { client } from "./lib/data";
 import { env } from "./lib/env";
 import "./styles/app.css";
+import "./styles/mobile.css";
 document.title = env.appName;
 createRoot(document.getElementById("root")!).render(
   <BrowserRouter>

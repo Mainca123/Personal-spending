@@ -1,15 +1,8 @@
 import { lazy, Suspense } from "react";
 import { Link } from "react-router-dom";
-import {
-  Wallet,
-  Target,
-  Flame,
-  ChartPie,
-  TriangleAlert,
-  Landmark,
-  Tags,
-  PiggyBank,
-} from "lucide-react";
+import MobileDashboard from "./MobileDashboard";
+import { useDeviceType } from "../../hooks/useDeviceType";
+import { Wallet, Target, Flame, ChartPie, TriangleAlert } from "lucide-react";
 import { Card, Empty, ErrorText } from "../../components/ui";
 import {
   useData,
@@ -33,6 +26,9 @@ const TodayReflectionWidget = lazy(() =>
   })),
 );
 export default function DashboardPage() {
+  return useDeviceType().mobile ? <MobileDashboard /> : <DesktopDashboard />;
+}
+function DesktopDashboard() {
   const month = usePeriod((s) => s.month),
     stats = useData<Overview>("/stats/overview?month=" + month);
   const goals = useGoalSummary(month),
@@ -63,12 +59,19 @@ export default function DashboardPage() {
     },
     {
       icon: ChartPie,
-      title: overallMinimum ? "Còn thiếu để đạt tối thiểu" : "Ngân sách còn lại",
+      title: overallMinimum
+        ? "Còn thiếu để đạt tối thiểu"
+        : "Ngân sách còn lại",
       value: overall
-        ? money(overallMinimum ? Math.max(0, overall.remainingAmount) : overall.remainingAmount)
+        ? money(
+            overallMinimum
+              ? Math.max(0, overall.remainingAmount)
+              : overall.remainingAmount,
+          )
         : "—",
       detail: overall
-        ? (overallMinimum ? "Tối thiểu " : "Hạn mức ") + money(overall.amountLimit)
+        ? (overallMinimum ? "Tối thiểu " : "Hạn mức ") +
+          money(overall.amountLimit)
         : "Chưa đặt ngân sách chung",
     },
     {
@@ -93,20 +96,6 @@ export default function DashboardPage() {
   return (
     <>
       <h1>Tổng quan</h1>
-      <div className="quick-links">
-        <Link to="/budgets?tab=budgets" className="quick-link">
-          <PiggyBank size={20} />
-          <span>Ngân sách</span>
-        </Link>
-        <Link to="/budgets?tab=categories" className="quick-link">
-          <Tags size={20} />
-          <span>Danh mục</span>
-        </Link>
-        <Link to="/banks" className="quick-link">
-          <Landmark size={20} />
-          <span>Nối ngân hàng</span>
-        </Link>
-      </div>
       <ErrorText error={stats.error || goals.error || reflection.error} />
       <div className="kpis">
         {kpis.map((k) => (
@@ -148,11 +137,9 @@ export default function DashboardPage() {
             <h2>Theo dõi ngân sách</h2>
             <Link to="/budgets">Quản lý</Link>
           </div>
-          {budgets.length ? (
-            budgets.map((b) => <BudgetMeter key={b.id} budget={b} />)
-          ) : (
-            s && <Empty>Chưa đặt ngân sách tháng này.</Empty>
-          )}
+          {budgets.length
+            ? budgets.map((b) => <BudgetMeter key={b.id} budget={b} />)
+            : s && <Empty>Chưa đặt ngân sách tháng này.</Empty>}
         </Card>
       </div>
       <div className="columns">

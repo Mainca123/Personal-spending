@@ -1,0 +1,179 @@
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import {
+  CalendarDays,
+  ChevronDown,
+  ChevronRight,
+  Sparkles,
+} from "lucide-react";
+import { CategoryMark } from "./CategoryMark";
+import { usePeriod } from "../lib/data";
+import { dateKey, dateTime, money } from "../lib/format";
+import type { Budget, Category, Transaction } from "../lib/types";
+import { useAuth } from "../lib/api";
+import { AdaptiveDialog } from "./ui";
+import { checkPending, rememberPending } from "../hooks/useReturnFromBank";
+import { ExpenseForm } from "../features/expenses/ExpenseForm";
+
+export function MonthPicker() {
+  const month = usePeriod((s) => s.month);
+  return (
+    <label className="pocket-month">
+      <CalendarDays size={18} />
+      Tháng {Number(month.slice(5))}/{month.slice(0, 4)}
+      <ChevronDown size={16} />
+      <input
+        type="month"
+        aria-label="Chọn tháng"
+        value={month}
+        onChange={(e) => {
+          const next = e.currentTarget.value;
+          if (/^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(next))
+            usePeriod.setState({ month: next });
+        }}
+      />
+    </label>
+  );
+}
+
+export function AdviceLink({ budgets }: { budgets: Budget[] }) {
+  const alert = budgets
+    .filter((b) => b.budgetType !== "min" && b.alertLevel !== "safe")
+    .sort((a, b) => b.percentUsed - a.percentUsed)[0];
+  const title = alert
+    ? (alert.categoryName || "Ngân sách tháng") +
+      (alert.remainingAmount < 0
+        ? " đã vượt " + money(-alert.remainingAmount)
+        : " đã dùng " + Math.floor(alert.percentUsed) + "% hạn mức")
+    : "Xem lại chi tiêu trong tháng";
+  return (
+    <Link
+      className={"pocket-advice" + (alert ? " warn" : "")}
+      to="/budgets?tab=advice"
+    >
+      <Sparkles size={22} />
+      <span className="pocket-copy">
+        <strong>{title}</strong>
+        <small>Xem gợi ý chi tiêu của AI</small>
+      </span>
+      <ChevronRight size={18} />
+    </Link>
+  );
+}
+
+export function dayLabel(date: string) {
+  const today = dateKey(),
+    previous = new Date(today + "T12:00:00Z");
+  previous.setUTCDate(previous.getUTCDate() - 1);
+  const name =
+    date === today
+      ? "Hôm nay"
+      : date === previous.toISOString().slice(0, 10)
+        ? "Hôm qua"
+        : "";
+  return (
+    (name ? name + " · " : "") + date.slice(5).split("-").reverse().join("/")
+  );
+}
+export function MobileTransactions({
+  rows,
+  categories,
+  compact = false,
+}: {
+  rows: Transaction[];
+  categories: Category[];
+  compact?: boolean;
+}) {
+  const [selected, select] = useState<Transaction>();
+  const user = useAuth((s) => s.session!.user.id);
+  const groups = new Map<string, Transaction[]>();
+  for (const t of rows) {
+    const day = compact ? "recent" : dateKey(new Date(t.transactionDate));
+    if (!groups.has(day)) groups.set(day, []);
+    groups.get(day)!.push(t);
+  }
+  function open(t: Transaction) {
+    if (t.status === "pending") {
+      rememberPending(user, { id: t.id, auto: !!t.trackingCode });
+      checkPending();
+    } else select(t);
+  }
+  return (
+    <>
+      {Array.from(groups, ([day, items]) => (
+        <section key={day} className="pocket-group">
+          {!compact && <h2>{dayLabel(day)}</h2>}
+          <div className="pocket-list">
+            {items.map((t) => {
+              const c = categories.find((c) => c.id === t.categoryId);
+              const stamp = dateTime(t.transactionDate);
+              const when =
+                compact && dateKey(new Date(t.transactionDate)) !== dateKey()
+                  ? stamp
+                  : (stamp.match(/\d{1,2}:\d{2}/)?.[0] ?? stamp);
+              const action =
+                t.status === "pending"
+                  ? "Kiểm tra"
+                  : t.source === "manual"
+                    ? "Sửa"
+                    : "Chi tiết";
+              const name = t.description || c?.name || "Khoản chi";
+              return (
+                <button
+                  type="button"
+                  key={t.id}
+                  className="pocket-row"
+                  onClick={() => open(t)}
+                  aria-label={action + " · " + name + " · " + money(t.amount)}
+                >
+                  <CategoryMark category={c} />
+                  <span className="pocket-copy">
+                    <strong>{name}</strong>
+                    <small>
+                      {c?.name || "Khác"} · {when}
+                    </small>
+                    {t.status !== "confirmed" && (
+                      <small className="pocket-status">
+                        {t.status === "pending"
+                          ? "Chờ xác nhận · Kiểm tra"
+                          : "Đã hủy"}
+                      </small>
+                    )}
+                  </span>
+                  <strong
+                    className={
+                      "pocket-price" +
+                      (t.status === "cancelled" ? " line-through" : "")
+                    }
+                  >
+                    {money(t.amount)}
+                  </strong>
+                  <ChevronRight size={16} />
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      ))}
+      {selected &&
+        (selected.source === "manual" ? (
+          <ExpenseForm item={selected} close={() => select(undefined)} />
+        ) : (
+          <AdaptiveDialog
+            title="Chi tiết khoản chi"
+            onClose={() => select(undefined)}
+          >
+            <div className="pocket-copy">
+              <h2>{money(selected.amount)}</h2>
+              <p>{selected.description || "Chuyển khoản"}</p>
+              <small>
+                {dateTime(selected.transactionDate)} ·{" "}
+                {selected.status === "cancelled" ? "Đã hủy" : "Đã ghi nhận"}
+              </small>
+              {selected.recipientName && <p>{selected.recipientName}</p>}
+            </div>
+          </AdaptiveDialog>
+        ))}
+    </>
+  );
+}

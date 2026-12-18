@@ -1,4 +1,6 @@
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
+import { BellRing, ChevronRight, KeyRound, Landmark, Tags } from "lucide-react";
+import { useDeviceType } from "../../hooks/useDeviceType";
 import { useMutation } from "@tanstack/react-query";
 import { apiClient, logout, useAuth } from "../../lib/api";
 import { Button, Card, ErrorText, notify } from "../../components/ui";
@@ -8,9 +10,71 @@ import { ReminderSettings } from "./ReminderSettings";
 export default function SettingsPage() {
   const user = useAuth((s) => s.session!.user);
   const signOut = useMutation({ mutationFn: logout });
+  const [params] = useSearchParams();
+  const tab = params.get("tab");
+  const { mobile } = useDeviceType();
+  if (mobile && tab === "mail") return <ReminderSettings />;
+  if (mobile && tab === "password")
+    return (
+      <Card className="password-settings">
+        <h2>Đổi mật khẩu</h2>
+        <ChangePassword />
+      </Card>
+    );
   return (
     <>
       <h1>Cài đặt</h1>
+      {mobile && (
+        <>
+          <section className="pocket-group">
+            <h2>Chi tiêu</h2>
+            <div className="pocket-list">
+              <Link className="pocket-row" to="/banks">
+                <span className="pocket-symbol" data-tone="car">
+                  <Landmark size={20} />
+                </span>
+                <span className="pocket-copy">
+                  <strong>Ngân hàng</strong>
+                  <small>Nối tài khoản và cấu hình VietQR</small>
+                </span>
+                <ChevronRight size={17} />
+              </Link>
+              <Link className="pocket-row" to="/budgets?tab=categories">
+                <span className="pocket-symbol" data-tone="utensils">
+                  <Tags size={20} />
+                </span>
+                <span className="pocket-copy">
+                  <strong>Danh mục chi</strong>
+                  <small>Thêm, sửa và chọn biểu tượng</small>
+                </span>
+                <ChevronRight size={17} />
+              </Link>
+            </div>
+          </section>
+          <section className="pocket-group">
+            <h2>Nhắc nhở và tài khoản</h2>
+            <div className="pocket-list">
+              <Link className="pocket-row" to="/settings?tab=mail">
+                <span className="pocket-symbol" data-tone="book">
+                  <BellRing size={20} />
+                </span>
+                <span className="pocket-copy">
+                  <strong>Nhắc việc qua email</strong>
+                  <small>Giờ gửi và tần suất góp ý AI</small>
+                </span>
+                <ChevronRight size={17} />
+              </Link>
+              <Link className="pocket-row" to="/settings?tab=password">
+                <span className="pocket-symbol">
+                  <KeyRound size={20} />
+                </span>
+                <strong>Đổi mật khẩu</strong>
+                <ChevronRight size={17} />
+              </Link>
+            </div>
+          </section>
+        </>
+      )}
       <Card>
         <h2>{user.fullName}</h2>
         <p>{user.email}</p>
@@ -22,15 +86,19 @@ export default function SettingsPage() {
           {user.role === "admin" && <Link to="/admin">Quản trị (Admin)</Link>}
         </div>
       </Card>
-      <ReminderSettings />
-      <Card className="password-settings">
-        <h2>Đổi mật khẩu</h2>
-        {user.role === "admin" ? (
-          <p>Tài khoản quản trị mặc định không thể tự thay đổi mật khẩu.</p>
-        ) : (
-          <ChangePassword />
-        )}
-      </Card>
+      {!mobile && (
+        <>
+          <ReminderSettings />
+          <Card className="password-settings">
+            <h2>Đổi mật khẩu</h2>
+            {user.role === "admin" ? (
+              <p>Tài khoản quản trị mặc định không thể tự thay đổi mật khẩu.</p>
+            ) : (
+              <ChangePassword />
+            )}
+          </Card>
+        </>
+      )}
     </>
   );
 }

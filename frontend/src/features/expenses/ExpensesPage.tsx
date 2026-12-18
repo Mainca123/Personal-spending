@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Badge, Button, Card, Empty, ErrorText } from "../../components/ui";
 import { apiClient, useAuth } from "../../lib/api";
 import { dataKey, useData, usePeriod } from "../../lib/data";
-import { dateKey, dateTime, money } from "../../lib/format";
+import { dateTime, money } from "../../lib/format";
 import {
   accountLabel,
   type Category,
@@ -11,6 +11,12 @@ import {
   type Transaction,
 } from "../../lib/types";
 import { useDeviceType } from "../../hooks/useDeviceType";
+import { useSearchParams } from "react-router-dom";
+import {
+  MobileTransactions,
+  MonthPicker,
+} from "../../components/MobileFinance";
+import type { Overview } from "../../lib/types";
 import { ExpenseForm } from "./ExpenseForm";
 import { checkPending, rememberPending } from "../../hooks/useReturnFromBank";
 const statuses = {
@@ -18,12 +24,23 @@ const statuses = {
   pending: "Chờ xác nhận",
   cancelled: "Đã hủy",
 };
+function MonthTotal({ month }: { month: string }) {
+  const stats = useData<Overview>("/stats/overview?month=" + month);
+  return (
+    <small>
+      Tổng chi tháng{" "}
+      <strong>{stats.data ? money(stats.data.totalSpent) : "—"}</strong>
+    </small>
+  );
+}
 export default function ExpensesPage() {
   const month = usePeriod((s) => s.month);
-  return <ExpenseList key={month} month={month} />;
+  const [params] = useSearchParams();
+  const initial = params.get("category") ?? "";
+  return <ExpenseList key={month + initial} month={month} initial={initial} />;
 }
-function ExpenseList({ month }: { month: string }) {
-  const [category, setCategory] = useState(""),
+function ExpenseList({ month, initial }: { month: string; initial: string }) {
+  const [category, setCategory] = useState(initial),
     [status, setStatus] = useState(""),
     [search, setSearch] = useState(""),
     [term, setTerm] = useState(""),
@@ -55,6 +72,7 @@ function ExpenseList({ month }: { month: string }) {
     return a ? accountLabel(a) : "—";
   };
   const mobile = useDeviceType().mobile;
+  const [filters, showFilters] = useState(false);
   const amount = (t: Transaction) =>
     (t.direction === "in" ? "+" : "−") + money(t.amount);
   const txTone = (t: Transaction) => {
@@ -81,13 +99,15 @@ function ExpenseList({ month }: { month: string }) {
     ) : null;
   return (
     <>
-      <div className="heading">
-        <h1>{mobile ? "Chi tiêu" : "Chi tiêu & giao dịch"}</h1>
-        <Button className="primary" onClick={() => setEditing("new")}>
-          + Khoản chi
-        </Button>
-      </div>
-      <Card>
+      {!mobile && (
+        <div className="heading">
+          <h1>Chi tiêu & giao dịch</h1>
+          <Button className="primary" onClick={() => setEditing("new")}>
+            + Khoản chi
+          </Button>
+        </div>
+      )}
+      <Card className={mobile ? "pocket-ledger" : ""}>
         <form
           className="filters"
           onSubmit={(e) => {
@@ -96,14 +116,19 @@ function ExpenseList({ month }: { month: string }) {
             setPage(1);
           }}
         >
-          <input
-            aria-label="Từ khóa"
-            type="search"
-            placeholder="Tìm nội dung giao dịch"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-          <Button type="submit">Tìm</Button>
+          {mobile && <MonthPicker />}
+          {(!mobile || filters) && (
+            <>
+              <input
+                aria-label="Từ khóa"
+                type="search"
+                placeholder="Tìm nội dung giao dịch"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+              <Button type="submit">Tìm</Button>
+            </>
+          )}
           <select
             aria-label="Lọc danh mục"
             value={category}
@@ -119,111 +144,106 @@ function ExpenseList({ month }: { month: string }) {
               </option>
             ))}
           </select>
-          <select
-            aria-label="Lọc trạng thái"
-            value={status}
-            onChange={(e) => {
-              setStatus(e.target.value);
-              setPage(1);
-            }}
-          >
-            <option value="">Mọi trạng thái</option>
-            {Object.entries(statuses).map(([k, v]) => (
-              <option key={k} value={k}>
-                {v}
-              </option>
-            ))}
-          </select>
+          {(!mobile || filters) && (
+            <select
+              aria-label="Lọc trạng thái"
+              value={status}
+              onChange={(e) => {
+                setStatus(e.target.value);
+                setPage(1);
+              }}
+            >
+              <option value="">Mọi trạng thái</option>
+              {Object.entries(statuses).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v}
+                </option>
+              ))}
+            </select>
+          )}
         </form>
+        {mobile && (
+          <div className="pocket-heading">
+            <MonthTotal month={month} />
+            <button
+              className="pocket-link"
+              aria-expanded={filters}
+              type="button"
+              onClick={() => showFilters(!filters)}
+            >
+              {filters
+                ? "Thu gọn"
+                : term || status
+                  ? "Đang lọc · Sửa"
+                  : "Tìm & lọc"}
+            </button>
+          </div>
+        )}
         <ErrorText error={tx.error || cats.error || accounts.error} />
         {tx.isLoading ? (
           <Empty>Đang tải giao dịch…</Empty>
         ) : (
           !rows.length && <Empty>Chưa có giao dịch phù hợp.</Empty>
         )}
-        {mobile
-          ? rows.map((t, i) => (
-              <div key={t.id}>
-                {(!i ||
-                  dateKey(new Date(t.transactionDate)) !==
-                    dateKey(new Date(rows[i - 1].transactionDate))) && (
-                  <h3>
-                    {dateKey(new Date(t.transactionDate))
-                      .split("-")
-                      .reverse()
-                      .join("/")}
-                  </h3>
-                )}
-                <article className={"tx " + txTone(t).cls}>
-                  <div>
-                    <strong>{t.description || cat(t)}</strong>
-                    <small className="tx-meta">
-                      {cat(t)} ·{" "}
-                      <Badge className={txTone(t).badge}>
-                        {statuses[t.status]}
-                      </Badge>
-                    </small>
-                  </div>
-                  <b className={"tx-amount " + txTone(t).cls}>{amount(t)}</b>
-                  {action(t)}
-                </article>
-              </div>
-            ))
-          : !!rows.length && (
-              <div className="scroll">
-                <table>
-                  <thead>
-                    <tr>
-                      {[
-                        "Ngày giờ",
-                        "Danh mục",
-                        "Nội dung",
-                        "Ngân hàng",
-                        "Trạng thái",
-                        "Số tiền",
-                        "Thao tác",
-                      ].map((v) => (
-                        <th key={v}>{v}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((t) => {
-                      const tone = txTone(t);
-                      return (
-                        <tr key={t.id} className={tone.cls}>
-                          <td>{dateTime(t.transactionDate)}</td>
-                          <td>{cat(t)}</td>
-                          <td>{t.description}</td>
-                          <td>{bank(t)}</td>
-                          <td>
-                            <Badge className={tone.badge}>
-                              {statuses[t.status]}
-                            </Badge>
-                          </td>
-                          <td className={"tx-amount " + tone.cls}>
-                            {amount(t)}
-                          </td>
-                          <td>{action(t)}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-        <div className="pager">
-          <Button disabled={page === 1} onClick={() => setPage(page - 1)}>
-            Trước
-          </Button>{" "}
-          Trang {page} / {Math.max(1, Math.ceil(total / 20))}{" "}
-          <Button
-            disabled={page * 20 >= total}
-            onClick={() => setPage(page + 1)}
-          >
-            Sau
-          </Button>
-        </div>
+        {mobile ? (
+          <MobileTransactions rows={rows} categories={cats.data ?? []} />
+        ) : (
+          !!rows.length && (
+            <div className="scroll">
+              <table>
+                <thead>
+                  <tr>
+                    {[
+                      "Ngày giờ",
+                      "Danh mục",
+                      "Nội dung",
+                      "Ngân hàng",
+                      "Trạng thái",
+                      "Số tiền",
+                      "Thao tác",
+                    ].map((v) => (
+                      <th key={v}>{v}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((t) => {
+                    const tone = txTone(t);
+                    return (
+                      <tr key={t.id} className={tone.cls}>
+                        <td>{dateTime(t.transactionDate)}</td>
+                        <td>{cat(t)}</td>
+                        <td>{t.description}</td>
+                        <td>{bank(t)}</td>
+                        <td>
+                          <Badge className={tone.badge}>
+                            {statuses[t.status]}
+                          </Badge>
+                        </td>
+                        <td className={"tx-amount " + tone.cls}>{amount(t)}</td>
+                        <td>{action(t)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )
+        )}
+        {(!mobile || total > 20 || page > 1) && (
+          <div className="pager">
+            <Button disabled={page === 1} onClick={() => setPage(page - 1)}>
+              Trước
+            </Button>{" "}
+            Trang {page} / {Math.max(1, Math.ceil(total / 20))}{" "}
+            <Button
+              disabled={page * 20 >= total}
+              onClick={() => setPage(page + 1)}
+            >
+              Sau
+            </Button>
+          </div>
+        )}
       </Card>
       {editing && (
         <ExpenseForm

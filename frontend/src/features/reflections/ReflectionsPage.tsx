@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
+import { useDeviceType } from "../../hooks/useDeviceType";
 import { useQuery } from "@tanstack/react-query";
 import { Award, Flame, Star } from "lucide-react";
 import { apiClient } from "../../lib/api";
@@ -91,6 +93,7 @@ function Calendar({
 }
 
 export default function ReflectionsPage() {
+  const { mobile } = useDeviceType();
   const [date, setDate] = useState(() => dateKey());
   const journal = useJournal(date);
   const day = journal.data;
@@ -110,43 +113,65 @@ export default function ReflectionsPage() {
       {journal.isPending && <p>Đang tải nhật ký…</p>}
       {day && (
         <>
-          <section className="rounded-2xl bg-teal-950 p-5 text-white">
-            <dl className="grid gap-4 sm:grid-cols-3">
-              {[
-                {
-                  label: "Tổng điểm tích lũy",
-                  value: day.stats.totalPoints,
-                  icon: Star,
-                },
-                {
-                  label: "Chuỗi hiện tại",
-                  value: day.stats.currentStreak + " ngày",
-                  icon: Flame,
-                },
-                {
-                  label: "Kỷ lục chuỗi",
-                  value: day.stats.longestStreak + " ngày",
-                  icon: Award,
-                },
-              ].map(({ label, value, icon: Icon }) => (
-                <div key={label}>
-                  <dt className="flex items-center gap-2 text-sm text-teal-100">
-                    <Icon size={16} />
-                    {label}
-                  </dt>
-                  <dd className="text-2xl font-semibold">{value}</dd>
-                </div>
-              ))}
-            </dl>
-            <p className="mt-4 border-t border-teal-700 pt-3">
-              {date === dateKey() ? "Hôm nay" : date} ·{" "}
-              {day.isDayComplete
-                ? "Hoàn thiện nhật ký ngày ★"
-                : day.isGoodQualified
-                  ? "Đã giữ chuỗi ✓"
-                  : "Chưa đạt chuẩn"}
-            </p>
-          </section>
+          {mobile ? (
+            <section className="pocket-journal">
+              <div className="pocket-heading">
+                <h2>
+                  {day.isDayComplete
+                    ? "Đã hoàn tất nhật ký"
+                    : "Nhật ký trong ngày"}
+                </h2>
+                <Link to="/settings?tab=mail">Giờ nhắc</Link>
+              </div>
+              <progress
+                value={Number(day.good.length > 0) + Number(day.bad.length > 0)}
+                max={2}
+                aria-label="Tiến độ nhật ký"
+              />
+              <p>
+                {day.stats.totalPoints} điểm · Chuỗi {day.stats.currentStreak}{" "}
+                ngày · Kỷ lục {day.stats.longestStreak} ngày
+              </p>
+            </section>
+          ) : (
+            <section className="rounded-2xl bg-teal-950 p-5 text-white">
+              <dl className="grid gap-4 sm:grid-cols-3">
+                {[
+                  {
+                    label: "Tổng điểm tích lũy",
+                    value: day.stats.totalPoints,
+                    icon: Star,
+                  },
+                  {
+                    label: "Chuỗi hiện tại",
+                    value: day.stats.currentStreak + " ngày",
+                    icon: Flame,
+                  },
+                  {
+                    label: "Kỷ lục chuỗi",
+                    value: day.stats.longestStreak + " ngày",
+                    icon: Award,
+                  },
+                ].map(({ label, value, icon: Icon }) => (
+                  <div key={label}>
+                    <dt className="flex items-center gap-2 text-sm text-teal-100">
+                      <Icon size={16} />
+                      {label}
+                    </dt>
+                    <dd className="text-2xl font-semibold">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+              <p className="mt-4 border-t border-teal-700 pt-3">
+                {date === dateKey() ? "Hôm nay" : date} ·{" "}
+                {day.isDayComplete
+                  ? "Hoàn thiện nhật ký ngày ★"
+                  : day.isGoodQualified
+                    ? "Đã giữ chuỗi ✓"
+                    : "Chưa đạt chuẩn"}
+              </p>
+            </section>
+          )}
           <div className="grid items-start gap-4 lg:grid-cols-2">
             {(["good", "bad"] as const).map((type) => (
               <JournalSection key={date + type} day={day} type={type} />

@@ -1,0 +1,580 @@
+/* Phone-only shell. The dock reserves space for both the system inset and actions. */
+@media (max-width: 767px) {
+  .mobile {
+    --paper: #f4f7f5;
+    --ink: #10483e;
+    --key: #06634f;
+    --quiet: #566c68;
+    --edge: #dce7e2;
+    --pad: clamp(12px, 4.6vw, 20px);
+    --nav-height: calc(70px + env(safe-area-inset-bottom));
+    --action-height: 74px;
+    background: var(--paper);
+    color: #122f2b;
+    font:
+      400 14px/1.42 "Segoe UI",
+      system-ui,
+      sans-serif;
+    letter-spacing: -0.15px;
+    font-variant-numeric: tabular-nums;
+  }
+  .mobile .workspace {
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+  }
+  .mobile .content {
+    padding: 0 var(--pad) calc(var(--nav-height) + 20px);
+    gap: 12px;
+  }
+  .mobile .content.with-actions {
+    padding-bottom: calc(var(--nav-height) + var(--action-height) + 12px);
+  }
+  .mobile .content h1 {
+    display: none;
+  }
+  .mobile .content h2 {
+    font-size: 17px;
+    font-weight: 680;
+    letter-spacing: -0.38px;
+    line-height: 1.35;
+  }
+  .mobile .card,
+  .pocket-list,
+  .pocket-plan {
+    border: none;
+    background: white;
+    border-radius: 20px;
+    box-shadow: 0 1px 3px #19372c0b;
+    min-width: 0;
+  }
+  .mobile .card {
+    padding: 16px;
+  }
+  .mobile .btn {
+    border-radius: 14px;
+    min-height: 46px;
+  }
+  .mobile .btn.primary {
+    background: #075844;
+    border-color: #075844;
+  }
+  .mobile svg {
+    flex-shrink: 0;
+  }
+  .mobile small {
+    font-size: 12.5px;
+    font-weight: 450;
+    line-height: 1.45;
+  }
+  .mobile .app-footer {
+    padding-bottom: calc(var(--nav-height) + 16px);
+  }
+  .mobile .content:has(+ .app-footer) {
+    padding-bottom: 20px;
+  }
+  .pocket-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: calc(72px + env(safe-area-inset-top));
+    padding: calc(12px + env(safe-area-inset-top)) var(--pad) 12px;
+  }
+  .pocket-header h1 {
+    font-size: 23px;
+    letter-spacing: -0.8px;
+  }
+  .pocket-header .pocket-logo {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    font-size: 25px;
+    letter-spacing: -1px;
+  }
+  .pocket-header a,
+  .pocket-heading a,
+  .pocket-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    font-size: 13px;
+    min-height: 44px;
+    font-weight: 650;
+    color: var(--key);
+    text-align: center;
+  }
+  .pocket-header a {
+    margin-left: auto;
+    color: #122f2b;
+    gap: 6px;
+  }
+  .pocket-back {
+    display: grid;
+    place-items: center;
+    background: white;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+  }
+  .pocket-dock {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 30;
+    background: var(--paper);
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+  }
+  .pocket-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr);
+    gap: 10px;
+    padding: 12px var(--pad);
+    min-height: var(--action-height);
+  }
+  .pocket-actions .btn {
+    height: 50px;
+    font-size: clamp(14px, 3.85vw, 16px);
+    font-weight: 670;
+    gap: 6px;
+    padding-inline: 4px;
+  }
+  .bottom {
+    background: white;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    border-top: 1px solid var(--edge);
+    padding: 7px 0 calc(10px + env(safe-area-inset-bottom));
+  }
+  .bottom a {
+    min-height: 52px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    justify-content: center;
+    color: var(--quiet);
+    font-size: clamp(10.8px, 3.1vw, 12px);
+    font-weight: 500;
+    text-align: center;
+    letter-spacing: -0.25px;
+  }
+  .bottom a span {
+    width: 48px;
+    height: 29px;
+    border-radius: 32px;
+    display: grid;
+    place-items: center;
+  }
+  .bottom .active {
+    color: var(--key);
+    font-weight: 720;
+  }
+  .bottom .active span {
+    background: #dcf3e9;
+  }
+  .bottom .active svg {
+    stroke-width: 2.3;
+  }
+  .mobile:has(.pocket-actions) ~ .toast {
+    bottom: calc(154px + env(safe-area-inset-bottom));
+  }
+  .toast {
+    pointer-events: none;
+  }
+  .pocket-hero {
+    display: flex;
+    flex-direction: column;
+    isolation: isolate;
+    position: relative;
+    overflow: hidden;
+    padding: 16px 18px 17px;
+    background: var(--ink);
+    color: #d1e9df;
+    font-size: 13px;
+    border-radius: 20px;
+    gap: 4px;
+  }
+  .pocket-land {
+    position: absolute;
+    width: 48%;
+    height: 114px;
+    right: -1px;
+    top: 0;
+    z-index: -1;
+    mask-image: linear-gradient(90deg, transparent, #000 40%);
+  }
+  .pocket-caption,
+  .pocket-setup {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    color: white;
+    font-weight: 650;
+  }
+  .pocket-caption {
+    margin-bottom: 5px;
+  }
+  .pocket-setup {
+    margin-top: 13px;
+    color: #d1fb98;
+  }
+  .pocket-amount {
+    font-size: clamp(29px, 8.5vw, 35px);
+    line-height: 1.16;
+    letter-spacing: -1.2px;
+    font-weight: 720;
+    color: white;
+  }
+  .pocket-amount.large {
+    font-size: clamp(21px, 6vw, 30px);
+  }
+  .pocket-hero progress {
+    --bar: #d1fb98;
+    background: #387163;
+    margin: 13px 0 5px;
+  }
+  .pocket-hero progress::-webkit-progress-bar {
+    background: #387163;
+  }
+  .pocket-sums,
+  .pocket-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .pocket-hero .pocket-sums {
+    font-size: 12px;
+    color: white;
+  }
+  .pocket-hero .pocket-sums b {
+    font-size: 13px;
+    color: #d1fb98;
+  }
+  .pocket-heading {
+    min-height: 44px;
+  }
+  .pocket-list {
+    padding: 0 14px;
+  }
+  .pocket-group h2 {
+    margin: 6px 0 10px;
+  }
+  .pocket-advice,
+  .pocket-row {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 12px 0;
+    min-height: 65px;
+    text-align: left;
+    color: inherit;
+    line-height: 1.36;
+    touch-action: manipulation;
+  }
+  .pocket-row + .pocket-row {
+    border-top: 1px solid var(--edge);
+  }
+  .pocket-row > svg:last-child {
+    color: var(--quiet);
+    margin-left: auto;
+  }
+  .pocket-row[aria-expanded="true"] > svg:last-child {
+    transform: rotate(90deg);
+  }
+  .pocket-advice {
+    background: #dcf3e9;
+    color: var(--key);
+    border-radius: 20px;
+    padding: 14px;
+    gap: 9px;
+  }
+  .pocket-advice strong {
+    color: #122f2b;
+  }
+  .pocket-advice.warn {
+    color: #934210;
+    background: #fff0df;
+  }
+  .pocket-advice small {
+    color: inherit;
+  }
+  .pocket-copy {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    gap: 3px;
+    overflow-wrap: anywhere;
+  }
+  .pocket-copy strong,
+  .pocket-price {
+    font-size: 14px;
+    font-weight: 660;
+  }
+  .pocket-price {
+    max-width: 43%;
+    overflow-wrap: anywhere;
+    text-align: right;
+  }
+  .pocket-status {
+    color: #934210;
+  }
+  .pocket-symbol {
+    width: 40px;
+    height: 40px;
+    border-radius: 14px;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    color: var(--key);
+    background: #dcf3e9;
+  }
+  .pocket-symbol:is([data-tone="utensils"], [data-tone="heart"]) {
+    background: #fff0df;
+    color: #9c4716;
+  }
+  .pocket-symbol:is([data-tone="car"], [data-tone="gamepad"]) {
+    background: #e1effe;
+    color: #285e9c;
+  }
+  .pocket-symbol:is([data-tone="book"], [data-tone="shopping-bag"]) {
+    background: #ede9ff;
+    color: #684eb4;
+  }
+  .pocket-goal {
+    padding: 10px 0;
+  }
+  .pocket-month {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--key);
+    min-height: 44px;
+    font-size: 14px;
+  }
+  .mobile .pocket-month input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+  }
+  .pocket-month:focus-within {
+    outline: 2px solid var(--key);
+    border-radius: 8px;
+  }
+  .pocket-month input::-webkit-calendar-picker-indicator {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    cursor: pointer;
+  }
+  .mobile .card.pocket-ledger {
+    background: none;
+    box-shadow: none;
+    padding: 0;
+  }
+  .pocket-ledger .filters {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+  }
+  .pocket-ledger .filters input[type="search"] {
+    grid-column: 1 / -1;
+  }
+  .pocket-ledger .filters select[aria-label="Lọc danh mục"] {
+    grid-column: 2;
+    grid-row: 1;
+    width: 100%;
+    padding-inline: 7px;
+  }
+  .pocket-ledger .filters select {
+    width: 100%;
+  }
+  .pocket-ledger .pocket-heading strong {
+    color: var(--ink);
+    font-size: 14px;
+    margin-left: 4px;
+  }
+  .pocket-ledger .pocket-group + .pocket-group {
+    margin-top: 18px;
+  }
+  .pocket-group .pocket-copy > strong {
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+  .pocket-list .pocket-copy progress {
+    height: 6px;
+    margin: 3px 0;
+  }
+  .mobile .card.pocket-summary {
+    padding-block: 10px;
+  }
+  .pocket-summary .meter {
+    padding-block: 6px;
+  }
+  .mobile .distribution {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .mobile .distribution > div {
+    align-self: center;
+  }
+  .mobile .distribution li {
+    flex-wrap: wrap;
+  }
+  .pocket-categories {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 7px;
+  }
+  .pocket-categories legend {
+    font-size: 14px;
+    font-weight: 600;
+    padding-bottom: 7px;
+  }
+  .pocket-categories label {
+    position: relative;
+    background: #f4f7f5;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    justify-content: center;
+    padding: 7px 3px;
+    border-radius: 14px;
+    font-size: 12px;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+  .pocket-categories label:has(:checked) {
+    background: #dcf3e9;
+    box-shadow: inset 0 0 0 2px var(--key);
+    color: var(--key);
+  }
+  .pocket-categories label:focus-within {
+    outline: 2px solid var(--key);
+    outline-offset: 2px;
+  }
+  .pocket-categories label input[type="radio"] {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+  }
+  .pocket-categories label span {
+    max-width: 100%;
+  }
+  .pocket-categories .pocket-symbol {
+    height: 30px;
+    width: 34px;
+    border-radius: 11px;
+  }
+  .mobile .expense-entry input[inputmode="numeric"] {
+    font-size: 26px !important;
+    color: var(--key);
+    font-weight: 700;
+  }
+  .mobile dialog.sheet {
+    max-height: 95dvh;
+    padding-top: 15px;
+    overscroll-behavior: contain;
+  }
+  .mobile dialog.sheet .heading {
+    margin-bottom: 12px;
+  }
+  .mobile dialog.sheet form {
+    gap: 11px;
+  }
+  .mobile dialog.sheet[open]:has(> .expense-entry) {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .mobile .expense-entry {
+    grid-template-rows: minmax(0, 1fr) auto;
+    min-height: 0;
+  }
+  .pocket-fields {
+    display: grid;
+    gap: 11px;
+    overflow-y: auto;
+    min-height: 0;
+    padding: 3px;
+    scroll-padding-block: 8px;
+  }
+  .pocket-plan,
+  .pocket-journal {
+    display: grid;
+    gap: 9px;
+    padding: 16px;
+  }
+  .pocket-journal {
+    background: #dcf3e9;
+    color: var(--ink);
+    border-radius: 20px;
+    padding-block: 10px 15px;
+    font-size: 13px;
+  }
+  .pocket-journal progress {
+    background: #bcded0;
+  }
+  .pocket-plan .btn {
+    color: var(--key);
+  }
+  .pocket-step {
+    font-size: 13px;
+    margin-top: 8px;
+  }
+  .mobile .content :is(.pocket-row, .pocket-advice, .btn):active {
+    opacity: 0.8;
+  }
+  .mobile .content :is(input, select, textarea, button, a) {
+    scroll-margin-block: 16px calc(var(--nav-height) + 18px);
+  }
+  .mobile .content.with-actions :is(input, select, textarea, button, a) {
+    scroll-margin-bottom: calc(var(--nav-height) + var(--action-height) + 12px);
+  }
+}
+@media (max-width: 355px) {
+  .pocket-hero {
+    padding-inline: 14px;
+  }
+  .pocket-list {
+    padding-inline: 11px;
+  }
+  .pocket-row {
+    gap: 7px;
+  }
+  .pocket-symbol {
+    width: 34px;
+    height: 36px;
+    border-radius: 12px;
+  }
+  .pocket-copy strong,
+  .pocket-price {
+    font-size: 13px;
+  }
+  .pocket-advice {
+    padding: 12px;
+  }
+  .mobile .card {
+    padding-inline: 12px;
+  }
+  .pocket-month {
+    font-size: 13px;
+    gap: 3px;
+  }
+  .bottom a {
+    letter-spacing: -0.38px;
+  }
+}
