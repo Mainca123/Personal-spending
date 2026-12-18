@@ -3,6 +3,7 @@ import { and, eq, sql, count } from "drizzle-orm";
 import { z } from "zod";
 import { db, type Tx } from "../../config/db.js";
 import { goals as g } from "../../db/schema.js";
+import { loadGoals, withReviews } from "../advice/goals.js";
 import {
   ok,
   deleted,
@@ -67,6 +68,16 @@ export function goalRoutes(app: FastifyInstance) {
         periodKey: fields.periodKey.optional(),
       })
       .parse(req.query);
+    if (!q.scope || q.scope === "long_term") {
+      const all = await withReviews(uid(req), await loadGoals(uid(req)));
+      return ok(
+        all.filter(
+          (row) =>
+            (!q.scope || row.scope === q.scope) &&
+            (!q.periodKey || row.periodKey === q.periodKey),
+        ),
+      );
+    }
     return ok(
       await db
         .select()
@@ -158,33 +169,56 @@ export function goalRoutes(app: FastifyInstance) {
     const { isCompleted } = z
       .strictObject({ isCompleted: z.boolean() })
       .parse(req.body);
-    return ok(
-      required(
-        (
-          await db
-            .update(g)
-            .set({
-              isCompleted,
-              completedAt: isCompleted
-                ? sql`coalesce(${g.completedAt},now())`
-                : null,
-              updatedAt: new Date(),
-            })
-            .where(and(eq(g.userId, uid(req)), eq(g.id, idOf(req))))
-            .returning()
-        )[0],
-      ),
-    );
+    return db.transaction(async (tx) => {
+      const user = uid(req),
+        id = idOf(req);
+      await lockUser(tx, user);
+      const where = and(eq(g.userId, user), eq(g.id, id));
+      const current = required((await tx.select().from(g).where(where))[0]);
+      if (
+        isCompleted &&
+        !current.isCompleted &&
+        current.scope === "long_term"
+      ) {
+        const all = await withReviews(user, await loadGoals(user, tx), tx);
+        if (!all.find((row) => row.id === id)?.review?.ready)
+          throw new ApiError(
+            409,
+            "REVIEW_REQUIRED",
+            "Cần đánh giá AI mới và đủ căn cứ để hoàn thành.",
+          );
+      }
+      return ok(
+        required(
+          (
+            await tx
+              .update(g)
+              .set({
+                isCompleted,
+                completedAt: isCompleted
+                  ? sql`coalesce(${g.completedAt},now())`
+                  : null,
+                updatedAt: new Date(),
+              })
+              .where(where)
+              .returning()
+          )[0],
+        ),
+      );
+    });
   });
   app.delete("/goals/:id", async (req) => {
-    required(
-      (
-        await db
-          .delete(g)
-          .where(and(eq(g.userId, uid(req)), eq(g.id, idOf(req))))
-          .returning({ id: g.id })
-      )[0],
-    );
+    await db.transaction(async (tx) => {
+      await lockUser(tx, uid(req));
+      required(
+        (
+          await tx
+            .delete(g)
+            .where(and(eq(g.userId, uid(req)), eq(g.id, idOf(req))))
+            .returning({ id: g.id })
+        )[0],
+      );
+    });
     return deleted;
   });
 }

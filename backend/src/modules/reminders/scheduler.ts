@@ -1,0 +1,166 @@
+import { pool } from "../../config/db.js";
+import { env } from "../../config/env.js";
+import { aiAvailable, ask, comment } from "../advice/ai.js";
+import { spending } from "../advice/index.js";
+import { loadGoals, tree } from "../advice/goals.js";
+import { deliver, mailAvailable } from "./index.js";
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+
+export function analysisDue(day: string, frequency: string) {
+  const date = new Date(day + "T00:00:00Z");
+  if (frequency === "weekly") return date.getUTCDay() === 0;
+  if (frequency === "monthly")
+    return new Date(date.getTime() + 86400000).getUTCDate() === 1;
+  return frequency === "daily";
+}
+async function openItems(user: string, day: string) {
+  const {
+    rows: [row],
+  } = await pool.query(
+    `SELECT
+ (SELECT count(*)::int FROM goals WHERE user_id=$1 AND scope='daily' AND period_key=$2 AND NOT is_completed) goals,
+ (SELECT count(*)::int FROM transactions WHERE user_id=$1 AND status='pending' AND (created_at AT TIME ZONE $3)::date=$2::text::date) payments,
+ EXISTS(SELECT FROM daily_reflections WHERE user_id=$1 AND log_date=$2::text::date AND type='good') good,
+ EXISTS(SELECT FROM daily_reflections WHERE user_id=$1 AND log_date=$2::text::date AND type='bad') bad`,
+    [user, day, env.APP_TIMEZONE],
+  );
+  return [
+    row.goals && row.goals + " mục tiêu hôm nay chưa hoàn thành",
+    row.payments && row.payments + " giao dịch chờ xác nhận",
+    !row.good && "Ghi một việc tốt",
+    !row.bad && "Ghi một điều cần cải thiện",
+  ].filter(Boolean) as string[];
+}
+async function digest(user: string, day: string) {
+  const period = day.slice(0, 7);
+  const [finance, all] = await Promise.all([
+    spending(user, period),
+    loadGoals(user),
+  ]);
+  const goals = all
+    .filter((g) => g.scope === "long_term" || g.periodKey?.startsWith(period))
+    .slice(0, 80)
+    .map((g) => {
+      const branch = g.scope === "long_term" ? tree(all, g.id) : null;
+      return {
+        title: g.title,
+        period: g.periodKey,
+        scope: g.scope,
+        done: g.isCompleted,
+        parent: all.find((p) => p.id === g.parentId)?.title,
+        ...(branch && {
+          steps: branch.steps.length,
+          completedSteps: branch.done,
+        }),
+      };
+    });
+  const report = await ask(
+    'Tóm tắt ngắn bằng tiếng Việt để gửi email. Chỉ dựa trên dữ liệu chi VND và tiến độ mục tiêu. Nêu một gợi ý cụ thể cho ngân sách và một bước tiếp theo cho mục tiêu. Nếu thiếu dữ liệu, nói rõ. JSON {"expenses":"...","goals":"..."}',
+    { spending: finance.summary, goals },
+    z.strictObject({ expenses: comment, goals: comment }),
+  );
+  return (
+    "\n\nGợi ý AI về chi tiêu\n" +
+    report.expenses +
+    "\n\nTiến độ mục tiêu\n" +
+    report.goals
+  );
+}
+type Job = {
+  user_id: string;
+  email: string;
+  frequency: string;
+  day: string;
+  delivery_key: string;
+  delivery_body: string | null;
+};
+async function processJob(job: Job) {
+  const { user_id: user, day, delivery_key: key } = job;
+  const finish = () =>
+    pool.query(
+      `UPDATE reminder_settings SET last_day=$2,next_attempt=NULL,delivery_key=NULL,delivery_body=NULL WHERE user_id=$1 AND delivery_key=$3`,
+      [user, day, key],
+    );
+  const items = await openItems(user, day);
+  if (!items.length) return finish();
+  let text = job.delivery_body;
+  if (!text) {
+    let advice = "";
+    if (analysisDue(day, job.frequency) && aiAvailable()) {
+      try {
+        advice = await digest(user, day);
+      } catch {
+        console.warn("Reminder AI unavailable");
+      }
+    }
+    const remaining = await openItems(user, day);
+    if (!remaining.length) return finish();
+    text =
+      "Việc còn lại ngày " +
+      day.split("-").reverse().join("/") +
+      "\n" +
+      remaining.map((s) => "• " + s).join("\n") +
+      advice +
+      "\n\nMở Gọn để cập nhật hoặc tắt nhắc nhở trong Cài đặt.\n" +
+      env.FRONTEND_URL[0] +
+      "/settings";
+  }
+  // Recheck consent after AI latency. Persist the exact payload for idempotent retries.
+  const ready = await pool.query(
+    `UPDATE reminder_settings r SET delivery_body=$3 FROM users u
+ WHERE r.user_id=$1 AND r.delivery_key=$2 AND r.enabled AND u.id=r.user_id AND NOT u.is_locked
+ AND r.verified_address=u.email AND u.email=$4 AND (now() AT TIME ZONE $5)::date=$6`,
+    [user, key, text, job.email, env.APP_TIMEZONE, day],
+  );
+  if (!ready.rowCount) return;
+  await deliver(job.email, "Gọn · Việc còn lại hôm nay", text, key);
+  await finish();
+}
+export async function runReminders() {
+  if (!mailAvailable()) return;
+  // Lease one job per worker. A crashed worker can be retried after five minutes.
+  async function worker() {
+    for (let n = 0; n < 15; n++) {
+      const { rows } = await pool.query<Job>(
+        `WITH local_clock AS (SELECT now() AT TIME ZONE $1 AS t),
+ due AS (SELECT r.user_id,u.email,c.t,r.delivery_key,r.delivery_body FROM reminder_settings r JOIN users u ON u.id=r.user_id CROSS JOIN local_clock c
+ WHERE enabled AND NOT u.is_locked AND u.role='user' AND u.email=r.verified_address
+ AND (last_day IS NULL OR last_day<c.t::date)
+ AND send_time<=c.t::time AND (changed_at AT TIME ZONE $1)<c.t::date+send_time+interval '1 minute'
+ AND (next_attempt IS NULL OR next_attempt<=now())
+ ORDER BY send_time LIMIT 1 FOR UPDATE OF r SKIP LOCKED)
+ UPDATE reminder_settings r SET next_attempt=now()+interval '5 minutes',
+ delivery_key=CASE WHEN due.delivery_key LIKE to_char(due.t,'YYYY-MM-DD')||'-%' THEN due.delivery_key ELSE to_char(due.t,'YYYY-MM-DD')||'-'||$2 END,
+ delivery_body=CASE WHEN due.delivery_key LIKE to_char(due.t,'YYYY-MM-DD')||'-%' THEN due.delivery_body ELSE NULL END
+ FROM due WHERE r.user_id=due.user_id RETURNING r.user_id,due.email,r.frequency,to_char(due.t,'YYYY-MM-DD') AS day,r.delivery_key,r.delivery_body`,
+        [env.APP_TIMEZONE, randomUUID()],
+      );
+      if (!rows.length) break;
+      try {
+        await processJob(rows[0]);
+      } catch {
+        console.warn("Reminder failed, retry scheduled");
+      }
+    }
+  }
+  await Promise.all([worker(), worker()]);
+}
+export function startReminders() {
+  let active: Promise<void> | undefined;
+  function tick() {
+    if (!active)
+      active = runReminders()
+        .catch(() => console.warn("Reminder scheduler unavailable"))
+        .finally(() => {
+          active = undefined;
+        });
+  }
+  const timer = setInterval(tick, 30000);
+  timer.unref();
+  tick();
+  return async () => {
+    clearInterval(timer);
+    await active;
+  };
+}

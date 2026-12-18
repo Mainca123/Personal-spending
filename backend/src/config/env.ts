@@ -31,6 +31,11 @@ const config = z
     JWT_ACCESS_EXPIRES_IN: z.string().regex(/^\d+[smhd]$/),
     JWT_REFRESH_EXPIRES_DAYS: positive,
     GOOGLE_CLIENT_ID: z.string().trim().optional().default(""),
+    NINE_ROUTER_BASE_URL: z.url({ protocol: /^https?$/ }).default("http://127.0.0.1:20128/v1"),
+    NINE_ROUTER_API_KEY: z.string().trim().default(""),
+    NINE_ROUTER_MODEL: z.string().trim().default(""),
+    RESEND_API_KEY: z.string().trim().default(""),
+    MAIL_FROM: z.string().trim().default(""),
     COOKIE_SECURE: flag,
     COOKIE_SAME_SITE: z.enum(["lax", "strict", "none"]),
     FRONTEND_URL: z

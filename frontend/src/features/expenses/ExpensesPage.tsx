@@ -82,7 +82,7 @@ function ExpenseList({ month }: { month: string }) {
   return (
     <>
       <div className="heading">
-        <h1>Chi tiêu & giao dịch</h1>
+        <h1>{mobile ? "Chi tiêu" : "Chi tiêu & giao dịch"}</h1>
         <Button className="primary" onClick={() => setEditing("new")}>
           + Khoản chi
         </Button>

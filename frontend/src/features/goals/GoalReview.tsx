@@ -1,0 +1,58 @@
+import { Sparkles } from "lucide-react";
+import { Button, ErrorText } from "../../components/ui";
+import { apiClient } from "../../lib/api";
+import { useWrite } from "../../lib/data";
+import type { Goal } from "./data";
+
+export function GoalReview({ goal }: { goal: Goal }) {
+  const review = useWrite(
+    () => apiClient.post("/goals/" + goal.id + "/review", {}),
+    undefined,
+    ["goals"],
+  );
+  const result = goal.review;
+  return (
+    <div className="coach-results goal-review">
+      {goal.steps && (
+        <strong>
+          {goal.steps.done}/{goal.steps.total} mục tiêu con đã xong
+        </strong>
+      )}
+      {result ? (
+        <div aria-live="polite">
+          <strong>
+            AI đánh giá {result.progress}% ·{" "}
+            {result.ready ? "Đủ căn cứ" : "Chưa đủ căn cứ"}
+          </strong>
+          <progress
+            aria-label="Tiến độ do AI đánh giá"
+            value={result.progress}
+            max={100}
+          />
+          <p>{result.reason}</p>
+          <p>
+            <b>Bước tiếp theo</b> · {result.nextStep}
+          </p>
+        </div>
+      ) : (
+        <p>
+          {!goal.steps?.done
+            ? "Cần hoàn thành ít nhất một mục tiêu con trước khi có thể hoàn thành mục tiêu này."
+            : "Nhờ AI kiểm tra kết quả các bước để mở nút hoàn thành khi đủ căn cứ."}
+        </p>
+      )}
+      <small>
+        9Router sẽ nhận tên, ghi chú và tiến độ của nhóm mục tiêu này.
+      </small>
+      <Button onClick={() => review.mutate()} disabled={review.isPending}>
+        <Sparkles size={16} />
+        {review.isPending
+          ? "Đang đánh giá…"
+          : result
+            ? "Đánh giá lại"
+            : "Đánh giá với AI"}
+      </Button>
+      <ErrorText error={review.error} />
+    </div>
+  );
+}

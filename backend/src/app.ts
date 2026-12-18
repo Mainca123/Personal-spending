@@ -20,6 +20,8 @@ import { statsRoutes } from "./modules/stats/index.js";
 import { webhookRoutes } from "./modules/webhooks/index.js";
 import { goalRoutes } from "./modules/goals/index.js";
 import { reflectionRoutes } from "./modules/reflections/index.js";
+import { adviceRoutes } from "./modules/advice/index.js";
+import { reminderRoutes } from "./modules/reminders/index.js";
 
 export async function buildApp(
   { verifyGoogleIdToken }: { verifyGoogleIdToken?: GoogleTokenVerifier } = {},
@@ -211,6 +213,8 @@ export async function buildApp(
         transactionRoutes(personal);
         statsRoutes(personal);
         goalRoutes(personal);
+        adviceRoutes(personal);
+        reminderRoutes(personal);
         reflectionRoutes(personal);
       });
     },

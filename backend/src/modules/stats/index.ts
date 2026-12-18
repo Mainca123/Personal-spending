@@ -5,7 +5,7 @@ import { env } from "../../config/env.js";
 import { memo } from "../../config/cache.js";
 import { budgetSummary } from "../budgets/index.js";
 import { ok, uid, queryMonth } from "../../utils/api.js";
-const overview = memo(async (user, period) => {
+export const overview = memo(async (user, period) => {
   const start = period + "-01",
     tz = env.APP_TIMEZONE;
   const [budgets, totals, categories, days] = await Promise.all([

@@ -3,12 +3,15 @@ import { type Goal, useToggle } from "./data";
 
 export function GoalStatus({ goal }: { goal: Goal }) {
   const toggle = useToggle(goal);
+  const locked =
+    goal.scope === "long_term" && !goal.isCompleted && !goal.review?.ready;
   const Icon = goal.isCompleted ? Check : Circle;
   return (
     <div>
       <button
         type="button"
         aria-pressed={goal.isCompleted}
+        disabled={locked || (goal.scope === "long_term" && toggle.isPending)}
         aria-label={"Đổi trạng thái " + goal.title}
         className={
           "inline-flex min-h-11 items-center gap-2 rounded-full border px-3 text-sm " +
@@ -19,11 +22,13 @@ export function GoalStatus({ goal }: { goal: Goal }) {
         onClick={() => toggle.mutate(!goal.isCompleted)}
       >
         <Icon size={16} />
-        {goal.isCompleted ? "Đã hoàn thành" : "Chưa hoàn thành"}
+        {goal.isCompleted
+          ? "Đã hoàn thành"
+          : goal.scope === "long_term"
+            ? "Hoàn thành"
+            : "Chưa hoàn thành"}
       </button>
-      {toggle.isError && (
-        <p role="alert">Chưa lưu được trạng thái. Bạn có thể thử lại.</p>
-      )}
+      {toggle.isError && <p role="alert">{toggle.error.message}</p>}
     </div>
   );
 }

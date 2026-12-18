@@ -1,6 +1,8 @@
 import { sql } from "drizzle-orm";
 import {
   pgTable,
+  jsonb,
+  time,
   uuid,
   varchar,
   char,
@@ -357,3 +359,27 @@ export const userReflectionStats = pgTable("user_reflection_stats", {
     .notNull()
     .defaultNow(),
 });
+
+export const goalReviews = pgTable("goal_reviews", {
+  goalId: uuid("goal_id").primaryKey().references(() => goals.id, { onDelete: "cascade" }),
+  fingerprint: text("fingerprint").notNull(),
+  result: jsonb("result").notNull(),
+});
+export const reminderSettings = pgTable("reminder_settings", {
+  userId: uuid("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  enabled: boolean("enabled").notNull().default(false),
+  sendTime: time("send_time").notNull().default("20:00"),
+  frequency: text("frequency").notNull().default("weekly"),
+  verifiedAddress: text("verified_address"),
+  codeHash: text("code_hash"),
+  requestedAt: timestamp("requested_at", { withTimezone: true }),
+  attempts: smallint("attempts").notNull().default(0),
+  changedAt: timestamp("changed_at", { withTimezone: true }).defaultNow().notNull(),
+  lastDay: date("last_day"),
+  nextAttempt: timestamp("next_attempt", { withTimezone: true }),
+  deliveryKey: text("delivery_key"),
+  deliveryBody: text("delivery_body"),
+}, (t) => [
+  check("reminder_settings_frequency_check", sql`frequency IN ('off','daily','weekly','monthly')`),
+  index("reminder_due").on(t.sendTime).where(sql`enabled`),
+]);

@@ -17,6 +17,8 @@ export interface Goal {
   note: string | null;
   priority: number;
   isCompleted: boolean;
+  steps?: { total: number; done: number };
+  review?: { progress: number; ready: boolean; reason: string; nextStep: string } | null;
 }
 export const goalsKey = (scope: Scope, period?: string) =>
   ["goals", scope, period ?? "all"] as const;

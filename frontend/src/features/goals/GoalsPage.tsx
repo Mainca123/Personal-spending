@@ -5,6 +5,7 @@ import { apiClient } from "../../lib/api";
 import { useWrite } from "../../lib/data";
 import { type Goal, type Scope, useGoals } from "./data";
 import { GoalEditor } from "./GoalEditor";
+import { GoalReview } from "./GoalReview";
 import { GoalProgress, GoalStatus } from "./GoalStatus";
 import { dateKey, PeriodPicker } from "./period";
 
@@ -40,7 +41,7 @@ function GoalColumn({
   );
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="goal-toolbar flex flex-wrap items-center justify-between gap-2">
         <select
           className="min-h-11 rounded-lg border border-slate-200 px-2"
           aria-label="Lọc trạng thái"
@@ -104,6 +105,7 @@ function GoalColumn({
                       <GoalProgress rows={children} />
                     </div>
                   )}
+                  {g.scope === "long_term" && !g.isCompleted && <GoalReview goal={g} />}
                   <div className="flex flex-wrap items-center justify-between gap-1">
                     <GoalStatus goal={g} />
                     <div className="flex">
@@ -196,7 +198,7 @@ export default function GoalsPage() {
               key={s === "daily" ? day : s === "monthly" ? month : s}
               scope={s}
               period={s === "daily" ? day : s === "monthly" ? month : undefined}
-              parents={parents.data ?? []}
+              parents={s === "daily" ? (monthly.data ?? []).filter((m) => m.periodKey === day.slice(0, 7)) : parents.data ?? []}
               childrenByMonth={s === "long_term" ? (monthly.data ?? []) : []}
             />
             {s === "long_term" && monthly.isError && (

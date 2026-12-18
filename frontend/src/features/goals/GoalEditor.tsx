@@ -35,7 +35,7 @@ export function GoalEditor({
         title: title.trim(),
         note: note.trim(),
         priority,
-        ...(scope === "monthly" && { parentId: parentId || null }),
+        ...(scope !== "long_term" && { parentId: parentId || null }),
       };
       return goal
         ? apiClient.patch<Goal>("/goals/" + goal.id, fields)
@@ -124,9 +124,9 @@ export function GoalEditor({
             <option value={3}>Thấp</option>
           </select>
         </label>
-        {scope === "monthly" && (
+        {scope !== "long_term" && (
           <label>
-            Mục tiêu dài hạn
+            {scope === "daily" ? "Mục tiêu tháng" : "Mục tiêu dài hạn"}
             <select
               className={field}
               value={parentId}

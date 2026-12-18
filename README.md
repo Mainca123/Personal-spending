@@ -16,6 +16,14 @@
 
 ## Tính năng nổi bật
 
+### Gợi ý chi tiêu và nhắc việc
+
+- Trong **Ngân sách**, dùng 9Router để phân tích khoản chi và đề xuất hạn mức. Người dùng xem, chỉnh và lưu từng đề xuất.
+- Trong **Mục tiêu**, liên kết ngày với tháng và tháng với dài hạn. Gọn kiểm tra đánh giá AI mới nhất trước khi cho hoàn thành mục tiêu dài hạn.
+- Trong **Cài đặt**, chọn giờ nhắc qua email và tần suất kèm phân tích AI. Gọn bỏ qua ngày đã hoàn tất mọi việc.
+
+Xem [hướng dẫn cấu hình 9Router, Resend và kiểm thử trên điện thoại](docs/04-AI-REMINDERS.md). Cần cấu hình 9Router để mở nút hoàn thành mục tiêu dài hạn.
+
 ### 1. Quản lý Chi tiêu & Ngân sách thông minh
 - **Ngân sách linh hoạt:** Thiết lập ngân sách **chung cho cả tháng** và **theo từng danh mục** với thanh tiến trình trực quan.
 - **Cảnh báo ngân sách 3 cấp:** Tự động đánh dấu **An toàn** (xanh), **Sắp vượt** (cam) và **Vượt ngân sách** (đỏ) ngay trên Dashboard lẫn khi chọn danh mục lúc quét QR.

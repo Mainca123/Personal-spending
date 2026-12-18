@@ -61,7 +61,7 @@ export function CurrencyInput({
         />
       </label>
       {quick && (
-        <div className="chips">
+        <div className="chips currency-quick">
           {[10000, 50000, 100000].map((n) => (
             <Button
               key={n}

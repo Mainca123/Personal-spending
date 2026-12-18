@@ -130,6 +130,10 @@ export function TimeWheelPicker({
   onChange: (hour: string, minute: string) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const panel = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (open) panel.current?.scrollIntoView({ block: "center" });
+  }, [open]);
 
   const setNow = () => {
     const now = new Date();
@@ -156,7 +160,7 @@ export function TimeWheelPicker({
         </span>
       </button>
       {open && (
-        <div className="tw-panel" role="dialog" aria-label="Chọn giờ 24h">
+        <div ref={panel} className="tw-panel" role="dialog" aria-label="Chọn giờ 24h">
           <div className="tw-head">
             <span className="tw-title">Chọn giờ (24h)</span>
             <div className="tw-actions">

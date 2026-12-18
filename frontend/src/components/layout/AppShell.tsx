@@ -106,15 +106,18 @@ function Period() {
       <Button aria-label="Tháng trước" onClick={() => step(-1)}>
         <ChevronLeft size={17} />
       </Button>
-      <input
-        aria-label="Chọn tháng"
-        type="month"
-        value={month}
-        onChange={(e) => {
-          if (/^\d{4}-\d{2}$/.test(e.target.value))
-            usePeriod.setState({ month: e.target.value });
-        }}
-      />
+      <div className="month-field">
+        <span aria-hidden="true">{month.slice(5)}/{month.slice(0, 4)}</span>
+        <input
+          aria-label="Chọn tháng"
+          type="month"
+          value={month}
+          onChange={(e) => {
+            if (/^\d{4}-\d{2}$/.test(e.target.value))
+              usePeriod.setState({ month: e.target.value });
+          }}
+        />
+      </div>
       <Button aria-label="Tháng sau" onClick={() => step(1)}>
         <ChevronRight size={17} />
       </Button>

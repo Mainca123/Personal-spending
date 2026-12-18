@@ -21,7 +21,7 @@ export function PeriodPicker({
     onChange(date.toISOString().slice(0, value.length));
   }
   return (
-    <div className="flex flex-wrap items-center gap-1 text-sm">
+    <div className="goal-period flex flex-wrap items-center gap-1 text-sm">
       <button
         type="button"
         className="grid size-11 place-items-center"

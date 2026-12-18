@@ -30,6 +30,7 @@ import {
 import type { Budget, Budgets, Category } from "../../lib/types";
 import { BudgetMeter } from "./BudgetMeter";
 import { BudgetReminder } from "./BudgetReminder";
+import { SpendingAdvice, type Proposal } from "./SpendingAdvice";
 import { CurrencyInput } from "../../components/ui/CurrencyInput";
 import { useDeviceType } from "../../hooks/useDeviceType";
 const icons = {
@@ -57,7 +58,7 @@ export function CategoryIcon({ category: c }: { category: Category }) {
   return <Icon size={20} color={c.color} />;
 }
 type Editor =
-  { kind: "budget"; item?: Budget } | { kind: "category"; item?: Category };
+  { kind: "budget"; item?: Budget; proposal?: Proposal } | { kind: "category"; item?: Category };
 export default function BudgetsPage() {
   const month = usePeriod((s) => s.month),
     cats = useData<Category[]>("/categories"),
@@ -104,7 +105,7 @@ export default function BudgetsPage() {
           <div className="grid min-w-0 gap-4">
             <Card>
               <div className="heading">
-                <h2>Ngân sách tháng</h2>
+                <h2>{mobile ? "Hạn mức" : "Ngân sách tháng"}</h2>
                 <Button onClick={() => setEdit({ kind: "budget" })}>
                   + Ngân sách
                 </Button>
@@ -123,6 +124,17 @@ export default function BudgetsPage() {
                 </div>
               ))}
             </Card>
+            {budgets.data && cats.data && (
+              <SpendingAdvice
+                key={month}
+                month={month}
+                choose={(proposal) => setEdit({
+                  kind: "budget",
+                  item: list.find((b) => b.categoryId === proposal.categoryId),
+                  proposal,
+                })}
+              />
+            )}
           </div>
         )}
         {showCategories && (
@@ -174,7 +186,8 @@ function EditorForm({
   const categoriesKey = useDataKey("/categories");
   const budgetsKey = useDataKey("/budgets?month=" + month);
   const resources = edit.kind === "category" ? ["categories"] : ["budgets", "stats"];
-  const [limit, setLimit] = useState(budget ? String(budget.amountLimit) : "");
+  const proposal = edit.kind === "budget" ? edit.proposal : undefined;
+  const [limit, setLimit] = useState(String(proposal?.amountLimit ?? budget?.amountLimit ?? ""));
   const [budgetType, setBudgetType] = useState<Budget["budgetType"]>(
     budget?.budgetType ?? "max",
   );
@@ -248,7 +261,7 @@ function EditorForm({
               <select
                 name="categoryId"
                 disabled={!!budget}
-                defaultValue={budget?.categoryId || ""}
+                defaultValue={budget?.categoryId ?? proposal?.categoryId ?? ""}
               >
                 <option value="">Chung cả tháng</option>
                 {categories.map((c) => (

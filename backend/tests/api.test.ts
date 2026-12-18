@@ -123,6 +123,7 @@ beforeAll(async () => {
     ADMIN_EMAIL: testAdminEmail,
     ADMIN_INITIAL_PASSWORD: testAdminPassword,
     RATE_LIMIT_AUTH_MAX: "40",
+    RATE_LIMIT_API_MAX: "300", // Integration cases share one authenticated fixture.
     GOOGLE_CLIENT_ID: googleClientId,
     DATABASE_URL:
       "postgresql://postgres:" + password + "@127.0.0.1:" + port + "/postgres",
@@ -1277,4 +1278,251 @@ it("defaults to max, accepts budget type changes, and rejects invalid types", as
   expect(await data("PATCH", path, { budgetType: "max" })).toMatchObject({
     budgetType: "max", alertLevel: "safe",
   });
+});
+
+it("requires a current positive review and evidence from the owner's linked goals", async () => {
+  const { env } = await import("../src/config/env.js");
+  const old = env.NINE_ROUTER_MODEL;
+  env.NINE_ROUTER_MODEL = "fixture";
+  const answer = {
+    ready: true,
+    progress: 100,
+    reason: "Có kết quả",
+    nextStep: "Tiếp tục",
+  };
+  const ai = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async () =>
+      Response.json({
+        choices: [{ message: { content: JSON.stringify(answer) } }],
+      }),
+    );
+  try {
+    const parent = await data("POST", "/goals", {
+      scope: "long_term",
+      title: "Chạy 5 km",
+    });
+    const mid = await data("POST", "/goals", {
+      scope: "monthly",
+      periodKey: "2037-04",
+      parentId: parent.id,
+      title: "Tập chạy",
+    });
+    const task = await data("POST", "/goals", {
+      scope: "daily",
+      periodKey: "2037-04-01",
+      parentId: mid.id,
+      title: "Chạy 5 km",
+    });
+    const path = "/goals/" + parent.id;
+    const finish = () => call("PATCH", path + "/toggle", { isCompleted: true });
+    expect((await finish()).statusCode).toBe(409);
+    expect((await call("POST", path + "/review", {}, other)).statusCode).toBe(
+      404,
+    );
+    expect((await data("POST", path + "/review", {})).ready).toBe(false);
+    await data("PATCH", "/goals/" + task.id + "/toggle", { isCompleted: true });
+    answer.ready = false;
+    await data("POST", path + "/review", {});
+    expect((await finish()).statusCode).toBe(409);
+    answer.ready = true;
+    await data("POST", path + "/review", {});
+    const list = await data("GET", "/goals?scope=long_term");
+    expect(list.find((g: any) => g.id === parent.id)).toMatchObject({
+      steps: { done: 1, total: 2 },
+      review: { ready: true },
+    });
+    await data("PATCH", "/goals/" + task.id, { note: "Kết quả mới" });
+    expect((await finish()).statusCode).toBe(409);
+    await data("POST", path + "/review", {});
+    expect((await finish()).statusCode).toBe(200);
+    expect(
+      (await data("PATCH", path + "/toggle", { isCompleted: false }))
+        .isCompleted,
+    ).toBe(false);
+  } finally {
+    ai.mockRestore();
+    env.NINE_ROUTER_MODEL = old;
+  }
+});
+
+it("sends only outgoing aggregates and validates AI budget proposals", async () => {
+  const { env } = await import("../src/config/env.js");
+  const old = env.NINE_ROUTER_MODEL;
+  env.NINE_ROUTER_MODEL = "fixture";
+  const ai = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(
+      Response.json({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                summary: "Đi lại",
+                suggestions: ["Đi bộ"],
+                budgets: [
+                  { index: 0, amountLimit: 120000, reason: "Theo tháng trước" },
+                ],
+              }),
+            },
+          },
+        ],
+      }),
+    )
+    .mockResolvedValue(Response.json({ choices: [] }));
+  try {
+    const month = "2038-11";
+    const cat = (await data("GET", "/categories"))[0];
+    for (const direction of ["in", "out"])
+      await data("POST", "/transactions", {
+        amount: direction === "in" ? 999888 : 10000,
+        categoryId: cat.id,
+        description: "secret-payment",
+        direction,
+        transactionDate: month + "-07T10:00:00Z",
+      });
+    const advice = await data("POST", "/ai/spending", { month });
+    expect(advice.budgets[0]).toMatchObject({
+      categoryId: null,
+      amountLimit: 120000,
+    });
+    const payload = String(ai.mock.calls[0][1]?.body);
+    expect(payload).toContain("10000");
+    expect(payload).not.toMatch(
+      /999888|secret-payment|owner@example.com|totalIncome/,
+    );
+    expect((await call("POST", "/ai/spending", { month })).statusCode).toBe(
+      502,
+    );
+  } finally {
+    ai.mockRestore();
+    env.NINE_ROUTER_MODEL = old;
+  }
+});
+
+it("verifies reminder opt-in, skips completed days and sends once across competing workers", async () => {
+  const { env } = await import("../src/config/env.js");
+  const { pool } = await import("../src/config/db.js");
+  const { today } = await import("../src/utils/api.js");
+  const { runReminders, analysisDue } =
+    await import("../src/modules/reminders/scheduler.js");
+  expect(analysisDue("2026-03-01", "weekly")).toBe(true);
+  expect(analysisDue("2028-02-29", "monthly")).toBe(true);
+  expect(analysisDue("2028-02-28", "monthly")).toBe(false);
+  const old = { ...env };
+  Object.assign(env, {
+    RESEND_API_KEY: "fixture",
+    MAIL_FROM: "test@example.test",
+    NINE_ROUTER_MODEL: "fixture",
+  });
+  const mail: { text: string; to: string[] }[] = [];
+  const keys: string[] = [];
+  let failed = false;
+  const api = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async (url, init) => {
+      if (String(url).includes("resend.com")) {
+        keys.push(new Headers(init?.headers).get("Idempotency-Key")!);
+        mail.push(JSON.parse(String(init?.body)));
+        if (failed) return new Response(null, { status: 503 });
+        return Response.json({ id: "accepted" });
+      }
+      return Response.json({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                expenses: "Chi hợp lý",
+                goals: "Chạy bộ",
+              }),
+            },
+          },
+        ],
+      });
+    });
+  try {
+    const user = await data(
+      "POST",
+      "/auth/register",
+      {
+        email: "notify@example.test",
+        password: "test-fixture-1234",
+        fullName: "Notify",
+      },
+      "",
+    );
+    const auth = user.accessToken;
+    const schedule = { enabled: true, time: "00:00", frequency: "daily" };
+    const set = (extra = {}) =>
+      data("PATCH", "/reminders", { ...schedule, ...extra }, auth);
+    expect((await data("GET", "/reminders", undefined, auth)).enabled).toBe(
+      false,
+    );
+    expect((await call("PATCH", "/reminders", schedule, auth)).statusCode).toBe(
+      400,
+    );
+    await data("POST", "/reminders/code", {}, auth);
+    expect((await call("POST", "/reminders/code", {}, auth)).statusCode).toBe(
+      429,
+    );
+    const code = mail[0].text.match(/\d{6}/)[0];
+    expect(await set({ code })).toMatchObject({
+      verified: true,
+      enabled: true,
+      time: "00:00",
+    });
+    const due = () =>
+      pool.query(
+        "UPDATE reminder_settings SET changed_at=now()-interval '1 day',last_day=NULL WHERE user_id=$1",
+        [user.user.id],
+      );
+    await due();
+    await Promise.all([runReminders(), runReminders()]);
+    await runReminders();
+    expect(mail).toHaveLength(2);
+    expect(mail[1].text).toContain("Chi hợp lý");
+    expect(mail[1].to).toEqual(["notify@example.test"]);
+    for (const type of ["good", "bad"])
+      await data(
+        "POST",
+        "/reflections",
+        { type, logDate: today(), content: "Test", improvementPlan: "Test" },
+        auth,
+      );
+    await due();
+    await runReminders();
+    expect(mail).toHaveLength(2);
+    const task = await data(
+      "POST",
+      "/goals",
+      { scope: "daily", periodKey: today(), title: "Chạy" },
+      auth,
+    );
+    await due();
+    await runReminders();
+    expect(mail[2].text).toContain("1 mục tiêu");
+    failed = true;
+    await due();
+    await runReminders();
+    expect(mail).toHaveLength(4);
+    failed = false;
+    await runReminders();
+    expect(mail).toHaveLength(4);
+    await pool.query(
+      "UPDATE reminder_settings SET next_attempt=now()-interval '1 second' WHERE user_id=$1",
+      [user.user.id],
+    );
+    await runReminders();
+    expect(mail[4]).toEqual(mail[3]);
+    expect(keys[4]).toBeTruthy();
+    expect(keys[4]).toEqual(keys[3]);
+    await set({ enabled: false });
+    await due();
+    await runReminders();
+    expect(mail).toHaveLength(5);
+    await data("DELETE", "/goals/" + task.id, undefined, auth);
+  } finally {
+    api.mockRestore();
+    Object.assign(env, old);
+  }
 });

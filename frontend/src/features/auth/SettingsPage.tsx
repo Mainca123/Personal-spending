@@ -3,6 +3,7 @@ import { useMutation } from "@tanstack/react-query";
 import { apiClient, logout, useAuth } from "../../lib/api";
 import { Button, Card, ErrorText, notify } from "../../components/ui";
 import { PasswordInput } from "../../components/ui/PasswordInput";
+import { ReminderSettings } from "./ReminderSettings";
 
 export default function SettingsPage() {
   const user = useAuth((s) => s.session!.user);
@@ -21,6 +22,7 @@ export default function SettingsPage() {
           {user.role === "admin" && <Link to="/admin">Quản trị (Admin)</Link>}
         </div>
       </Card>
+      <ReminderSettings />
       <Card className="password-settings">
         <h2>Đổi mật khẩu</h2>
         {user.role === "admin" ? (
