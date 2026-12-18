@@ -176,6 +176,8 @@ try {
     },
   ];
   let approved = false;
+  let analyzed = false;
+  let limitReached = false;
   await page.addInitScript(
     (user) =>
       location.pathname === "/login"
@@ -188,6 +190,16 @@ try {
     if (url.hostname !== "127.0.0.1") return r.abort();
     if (!url.pathname.startsWith("/api/")) return r.continue();
     const key = url.pathname.slice(8);
+    if (limitReached && (key === "ai/spending" || key === "goals/g/review")) {
+      limitReached = false;
+      return r.fulfill({
+        status: 429,
+        json: {
+          success: false,
+          error: { code: "AI_DAILY_LIMIT", message: "Bạn đã dùng hết 5 lượt phân tích AI hôm nay." },
+        },
+      });
+    }
     const scope = url.searchParams.get("scope");
     const req = r.request(),
       method = req.method(),
@@ -321,6 +333,8 @@ try {
           timezone: "Asia/Ho_Chi_Minh",
         },
         "ai/spending": {
+          unchanged: analyzed,
+          remaining: 3,
           summary: "Chi nhà ở chiếm tỷ trọng lớn.",
           suggestions: ["Kiểm tra hóa đơn tuần tới."],
           budgets: [
@@ -333,6 +347,8 @@ try {
           ],
         },
         "goals/g/review": {
+          unchanged: approved,
+          remaining: 4,
           ready: true,
           progress: 100,
           reason: "Đạt đủ các mốc.",
@@ -340,6 +356,7 @@ try {
         },
       }[key] ?? [];
     if (key === "goals/g/review") approved = true;
+    if (key === "ai/spending") analyzed = true;
     await r.fulfill({
       json: {
         success: true,
@@ -454,6 +471,7 @@ try {
       approved = false;
       resetData();
       if (width === 414 && !["expenses", "settings"].includes(name)) continue;
+      analyzed = false;
       await page.goto("http://127.0.0.1:5188/" + name);
       await page
         .locator(".pocket-header h1")
@@ -547,8 +565,15 @@ try {
         if (!(await finish.isDisabled()))
           throw Error("completion is not locked");
         await buttonNamed("Hoàn thành Chạy thử đủ 5 km").click();
+        limitReached = true;
+        await buttonNamed("Đánh giá với AI").click();
+        await page.getByText(/Bạn đã dùng hết 5 lượt/).waitFor();
+        if (!await finish.isDisabled()) throw Error("Quota error unlocked goal");
         await buttonNamed("Đánh giá với AI").click();
         await page.getByText("Đủ căn cứ", { exact: false }).first().waitFor();
+        await page.getByText("Còn 4/5 lượt AI hôm nay.").waitFor();
+        await buttonNamed("Đánh giá lại").click();
+        await page.getByText(/Thông tin chưa thay đổi.*không trừ lượt/).waitFor();
         await report("review", width);
         if (await finish.isDisabled()) throw Error("completion is locked");
         await finish.click();
@@ -631,7 +656,13 @@ try {
           .scrollIntoViewIfNeeded();
         await report("chart", width);
         await page.getByText("Xem gợi ý chi tiêu của AI").click();
+        limitReached = true;
         await page.getByText("Phân tích bằng AI").click();
+        await page.getByText(/Bạn đã dùng hết 5 lượt/).waitFor();
+        await page.getByText("Phân tích bằng AI").click();
+        await page.getByText("Còn 3/5 lượt AI hôm nay.").waitFor();
+        await page.getByText("Phân tích lại").click();
+        await page.getByText(/Thông tin chưa thay đổi.*không trừ lượt/).waitFor();
         await page.getByText("Xem và chỉnh hạn mức").scrollIntoViewIfNeeded();
         await report("advice", width);
         await page.getByText("Xem và chỉnh hạn mức").click();

@@ -2,6 +2,10 @@ import { Sparkles } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useMutation } from "@tanstack/react-query";
 import { Button, Card, ErrorText } from "../../components/ui";
+import {
+  AnalysisStatus,
+  type AnalysisUsage,
+} from "../../components/AnalysisStatus";
 import { apiClient } from "../../lib/api";
 import { money } from "../../lib/format";
 
@@ -11,7 +15,7 @@ export type Proposal = {
   amountLimit: number;
   reason: string;
 };
-interface Advice {
+interface Advice extends AnalysisUsage {
   summary: string;
   suggestions: string[];
   budgets: Proposal[];
@@ -33,8 +37,8 @@ export function SpendingAdvice({
         Gợi ý chi tiêu
       </h2>
       <p className="muted">
-        Phân tích tháng {month.slice(5)}/{month.slice(0, 4)} qua 9Router bằng
-        tổng chi theo ngày, danh mục và ngân sách. Không gửi nội dung giao dịch.
+        Tháng {month.slice(5)}/{month.slice(0, 4)} · AI chỉ nhận tổng chi và
+        ngân sách, không nhận nội dung giao dịch.
       </p>
       <Button onClick={() => ai.mutate()} disabled={ai.isPending}>
         {ai.isPending
@@ -44,18 +48,21 @@ export function SpendingAdvice({
             : "Phân tích bằng AI"}
       </Button>
       <ErrorText error={ai.error} />
+      {!ai.error && !ai.isPending && <AnalysisStatus usage={ai.data} />}
       {ai.data && (
         <div className="coach-results" aria-live="polite">
-          <p>{ai.data.summary}</p>
-          <ul>
-            {ai.data.suggestions.map((item, i) => (
-              <li key={i}>{item}</li>
-            ))}
-          </ul>
+          <strong>{ai.data.summary}</strong>
+          {ai.data.suggestions.length > 0 && (
+            <ul>
+              {ai.data.suggestions.map((item, i) => (
+                <li key={i}>{item}</li>
+              ))}
+            </ul>
+          )}
           {ai.data.budgets.map((item) => (
             <div className="coach-proposal" key={item.categoryId ?? "all"}>
               <strong>
-                {item.categoryName} · {money(item.amountLimit)}
+                {item.categoryName} · {money(item.amountLimit)}/tháng
               </strong>
               <p>{item.reason}</p>
               {item.categoryId && (
@@ -69,7 +76,6 @@ export function SpendingAdvice({
               <Button onClick={() => choose(item)}>Xem và chỉnh hạn mức</Button>
             </div>
           ))}
-          <small>Đề xuất chỉ có hiệu lực sau khi bạn lưu.</small>
         </div>
       )}
     </Card>

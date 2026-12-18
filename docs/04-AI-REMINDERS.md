@@ -19,7 +19,11 @@ APP_TIMEZONE=Asia/Ho_Chi_Minh
 
 ## Cách dùng
 
-**Ngân sách → Phân tích bằng AI** dùng tháng đang chọn. Dữ liệu gồm tổng chi đã xác nhận, chi theo ngày, theo danh mục, ngân sách và tổng chi tháng trước. Không gửi số tài khoản, nội dung giao dịch hay dữ liệu tiền vào. Mỗi gợi ý mở biểu mẫu để xem và sửa trước khi lưu. AI không tự ghi ngân sách.
+Mỗi tài khoản có **5 lượt phân tích mới mỗi ngày** dùng chung cho chi tiêu, mục tiêu và góp ý qua email. Lượt được tính theo ngày bắt đầu yêu cầu, đặt lại lúc 0 giờ theo `APP_TIMEZONE` (mặc định giờ Việt Nam). Khi hết lượt, yêu cầu phân tích mới nhận HTTP 429 với mã `AI_DAILY_LIMIT`. Thư nhắc việc vẫn gửi nếu còn việc cần làm.
+
+Migration `0008_ai_usage` lưu số lượt và kết quả gần nhất theo từng tháng chi tiêu hoặc bản tổng hợp email. Đánh giá từng mục tiêu tiếp tục lưu trong `goal_reviews`. Khi dữ liệu chưa đổi, ứng dụng báo `unchanged`, trả lại kết quả trước và số lượt còn lại (`remaining`) mà không gọi AI, kể cả khi hết lượt hoặc đã sang ngày mới. Mỗi tài khoản chỉ chạy một phân tích tại một thời điểm. Lỗi hoặc kết quả bị từ chối không trừ lượt.
+
+**Ngân sách → Phân tích bằng AI** dùng tháng đang chọn. Dữ liệu gồm tổng chi đã xác nhận, chi theo ngày, theo danh mục, ngân sách và tổng chi tháng trước. Không gửi số tài khoản, nội dung giao dịch hay dữ liệu tiền vào. Kết quả gồm một nhận xét, tối đa hai hành động và tối đa một đề xuất hạn mức cả tháng. Người dùng xem và sửa trước khi lưu. AI không tự ghi ngân sách.
 
 **Mục tiêu → Dài hạn** cho phép đánh giá sau khi liên kết mục tiêu tháng với dài hạn và việc ngày với tháng. Có thể ghi kết quả cụ thể vào ghi chú của từng bước. Khi bấm đánh giá, 9Router nhận tên, kỳ, ghi chú và trạng thái các bước. Tránh ghi bí mật vào các trường này. Nút hoàn thành cần tối thiểu một bước con đã xong và kết luận đủ căn cứ của AI. Khi thay đổi nội dung, liên kết hoặc tiến độ trong nhánh, cần đánh giá lại. Nếu chưa có đánh giá hợp lệ, máy chủ từ chối hoàn thành kể cả khi gọi API trực tiếp. Có thể bỏ đánh dấu đã hoàn thành.
 

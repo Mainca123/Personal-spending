@@ -110,10 +110,10 @@ function ScheduleForm({ settings: s }: { settings: Schedule }) {
             {frequency !== "off" && (
               <small>
                 {!s.aiAvailable
-                  ? "9Router chưa được cấu hình. Tạm thời chỉ gửi lời nhắc. "
+                  ? "AI chưa được cấu hình. Tạm thời chỉ gửi lời nhắc. "
                   : ""}
-                Khi đến kỳ, Gọn gửi số liệu chi theo nhóm, ngân sách, tên và
-                tiến độ mục tiêu qua 9Router để viết góp ý.
+                AI nhận tổng chi theo nhóm và ngày, ngân sách, tên và tiến độ
+                mục tiêu. Gợi ý mới qua email dùng 1 trong 5 lượt AI mỗi ngày.
               </small>
             )}
             {!s.verified && (

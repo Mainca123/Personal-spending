@@ -1,5 +1,7 @@
 import { pool } from "../../config/db.js";
 import { env } from "../../config/env.js";
+import { ApiError } from "../../utils/api.js";
+import { analyze, reportCache } from "../advice/analysis.js";
 import { aiAvailable, ask, comment } from "../advice/ai.js";
 import { spending } from "../advice/index.js";
 import { loadGoals, tree } from "../advice/goals.js";
@@ -55,11 +57,16 @@ async function digest(user: string, day: string) {
         }),
       };
     });
-  const report = await ask(
-    'Tóm tắt ngắn bằng tiếng Việt để gửi email. Chỉ dựa trên dữ liệu chi VND và tiến độ mục tiêu. Nêu một gợi ý cụ thể cho ngân sách và một bước tiếp theo cho mục tiêu. Nếu thiếu dữ liệu, nói rõ. JSON {"expenses":"...","goals":"..."}',
-    { spending: finance.summary, goals },
-    z.strictObject({ expenses: comment, goals: comment }),
+  const facts = { spending: finance.summary, goals };
+  const report = await analyze(user, reportCache(user, "digest", facts), () =>
+    ask(
+      'Viết email bằng tiếng Việt. Chỉ dựa trên chi tiêu VND và tiến độ mục tiêu. Mỗi phần chọn một việc cần làm ngay, có con số hoặc kết quả đo được. Ưu tiên cắt khoản vượt trần và giải quyết bước đang cản mục tiêu lớn. Không kể lại số liệu. Nếu thiếu dữ liệu, chỉ rõ việc cần bổ sung. JSON {"expenses":"...","goals":"..."}',
+      facts,
+      z.strictObject({ expenses: comment, goals: comment }),
+    ),
   );
+  if (report.unchanged)
+    return "\n\nThông tin chi tiêu và mục tiêu chưa thay đổi. Không trừ lượt AI.";
   return (
     "\n\nGợi ý AI về chi tiêu\n" +
     report.expenses +
@@ -90,8 +97,10 @@ async function processJob(job: Job) {
     if (analysisDue(day, job.frequency) && aiAvailable()) {
       try {
         advice = await digest(user, day);
-      } catch {
-        console.warn("Reminder AI unavailable");
+      } catch (error) {
+        if (error instanceof ApiError && error.code === "AI_DAILY_LIMIT")
+          advice = "\n\n" + error.message;
+        else console.warn("Reminder AI unavailable");
       }
     }
     const remaining = await openItems(user, day);

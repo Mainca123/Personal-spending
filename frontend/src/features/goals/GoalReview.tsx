@@ -1,5 +1,9 @@
 import { Sparkles } from "lucide-react";
 import { Button, ErrorText } from "../../components/ui";
+import {
+  AnalysisStatus,
+  type AnalysisUsage,
+} from "../../components/AnalysisStatus";
 import { apiClient } from "../../lib/api";
 import { useWrite } from "../../lib/data";
 import type { Goal } from "./data";
@@ -12,7 +16,7 @@ export function GoalReview({
   disabled?: boolean;
 }) {
   const review = useWrite(
-    () => apiClient.post("/goals/" + goal.id + "/review", {}),
+    () => apiClient.post<AnalysisUsage>("/goals/" + goal.id + "/review", {}),
     undefined,
     ["goals"],
   );
@@ -47,9 +51,13 @@ export function GoalReview({
             : "Nhờ AI kiểm tra kết quả các bước để mở nút hoàn thành khi đủ căn cứ."}
         </p>
       )}
-      <small>
-        9Router sẽ nhận tên, ghi chú và tiến độ của nhóm mục tiêu này.
-      </small>
+      {!result && (
+        <small>AI nhận tên, ghi chú và tiến độ của nhóm mục tiêu này.</small>
+      )}
+      <ErrorText error={review.error} />
+      {!review.error && !review.isPending && (
+        <AnalysisStatus usage={result ? review.data : undefined} />
+      )}
       <Button
         onClick={() => review.mutate()}
         disabled={disabled || review.isPending}
@@ -61,7 +69,6 @@ export function GoalReview({
             ? "Đánh giá lại"
             : "Đánh giá với AI"}
       </Button>
-      <ErrorText error={review.error} />
     </div>
   );
 }

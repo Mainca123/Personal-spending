@@ -154,6 +154,8 @@ export function goalRoutes(app: FastifyInstance) {
         q.periodKey === undefined ? current.periodKey : q.periodKey,
       );
       await parent(tx, uid(req), q.parentId, id);
+      if (Object.entries(q).every(([key, value]) => current[key as keyof typeof current] === value))
+        return ok(current);
       return ok(
         (
           await tx
@@ -175,9 +177,9 @@ export function goalRoutes(app: FastifyInstance) {
       await lockUser(tx, user);
       const where = and(eq(g.userId, user), eq(g.id, id));
       const current = required((await tx.select().from(g).where(where))[0]);
+      if (isCompleted === current.isCompleted) return ok(current);
       if (
         isCompleted &&
-        !current.isCompleted &&
         current.scope === "long_term"
       ) {
         const all = await withReviews(user, await loadGoals(user, tx), tx);

@@ -4,7 +4,8 @@ import { z } from "zod";
 import { db, type Tx } from "../../config/db.js";
 import { goals } from "../../db/schema.js";
 import { ApiError, lockUser, required, today } from "../../utils/api.js";
-import { ask, comment, limitAI } from "./ai.js";
+import { analyze } from "./analysis.js";
+import { ask, comment } from "./ai.js";
 
 type Goal = typeof goals.$inferSelect;
 const evaluation = z.strictObject({
@@ -68,7 +69,6 @@ export async function withReviews(
 }
 export async function reviewGoal(user: string, id: string) {
   const t = tree(await loadGoals(user), id);
-  limitAI(user);
   const evidence = (g: Goal) => ({
     title: g.title,
     note: g.note,
@@ -78,39 +78,48 @@ export async function reviewGoal(user: string, id: string) {
     completed: g.completedAt,
   });
   const titles = new Map(t.steps.map((g) => [g.id, g.title]));
-  const result = await ask(
-    'Đánh giá mục tiêu dài hạn theo kết quả thực tế và mức liên quan của từng bước tháng, ngày. Chỉ cho ready=true khi bằng chứng đã đủ để kết luận đạt mục tiêu lớn, không dựa vào số ô đã tích đơn thuần. Bước không liên quan hoặc thiếu bằng chứng thì chưa đạt. Chỉ ra phần thiếu và một hành động cụ thể. JSON {"progress":số nguyên 0-100,"ready":boolean,"reason":"lý do","nextStep":"bước tiếp theo"}.',
+  return analyze(
+    user,
     {
-      today: today(),
-      goal: evidence(t.root),
-      total: t.steps.length,
-      done: t.done,
-      steps: t.steps
-        .slice(-120)
-        .map((g) => ({
-          ...evidence(g),
-          parent: titles.get(g.parentId!),
-          note: g.note?.slice(0, 240),
-        })),
+      async read(tx) {
+        const saved = await tx.execute<{ result: unknown }>(sql`
+        SELECT result FROM goal_reviews WHERE goal_id=${t.root.id} AND fingerprint=${t.fingerprint}`);
+        return saved.rows[0]?.result;
+      },
+      async write(tx, result) {
+        const current = tree(await loadGoals(user, tx), id);
+        if (current.fingerprint !== t.fingerprint)
+          throw new ApiError(
+            409,
+            "GOAL_CHANGED",
+            "Tiến độ đã thay đổi. Hãy đánh giá lại.",
+          );
+        await tx.execute(sql`INSERT INTO goal_reviews(goal_id,fingerprint,result) VALUES (${id},${t.fingerprint},${JSON.stringify(result)}::jsonb)
+        ON CONFLICT(goal_id) DO UPDATE SET fingerprint=excluded.fingerprint,result=excluded.result`);
+      },
     },
-    evaluation,
-  );
-  if (!t.done) {
-    result.ready = false;
-    result.progress = 0;
-    result.reason = "Chưa có mục tiêu con nào được đánh dấu hoàn thành.";
-  }
-  return db.transaction(async (tx) => {
-    await lockUser(tx, user);
-    const current = tree(await loadGoals(user, tx), id);
-    if (current.fingerprint !== t.fingerprint)
-      throw new ApiError(
-        409,
-        "GOAL_CHANGED",
-        "Tiến độ đã thay đổi. Hãy đánh giá lại.",
+    async () => {
+      const result = await ask(
+        'Đánh giá mục tiêu dài hạn theo kết quả thực tế và mức liên quan của từng bước tháng, ngày. Chỉ cho ready=true khi bằng chứng đã đủ để kết luận đạt mục tiêu lớn, không dựa vào số ô đã tích đơn thuần. Bước không liên quan hoặc thiếu bằng chứng thì chưa đạt. Nói thẳng điểm nghẽn lớn nhất hoặc bằng chứng quyết định. Ra một yêu cầu làm ngay có kết quả đo được để đạt mục tiêu, không lặp lại tiến độ, không động viên chung chung. Nếu đã đạt, chỉ cách kiểm chứng hoặc duy trì. JSON {"progress":số nguyên 0-100,"ready":boolean,"reason":"lý do","nextStep":"bước tiếp theo"}.',
+        {
+          today: today(),
+          goal: evidence(t.root),
+          total: t.steps.length,
+          done: t.done,
+          steps: t.steps.slice(-120).map((g) => ({
+            ...evidence(g),
+            parent: titles.get(g.parentId!),
+            note: g.note?.slice(0, 240),
+          })),
+        },
+        evaluation,
       );
-    await tx.execute(sql`INSERT INTO goal_reviews(goal_id,fingerprint,result) VALUES (${id},${t.fingerprint},${JSON.stringify(result)}::jsonb)
- ON CONFLICT(goal_id) DO UPDATE SET fingerprint=excluded.fingerprint,result=excluded.result`);
-    return result;
-  });
+      if (!t.done) {
+        result.ready = false;
+        result.progress = 0;
+        result.reason = "Chưa có mục tiêu con nào được đánh dấu hoàn thành.";
+      }
+      return result;
+    },
+  );
 }

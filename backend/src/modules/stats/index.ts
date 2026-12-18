@@ -3,13 +3,13 @@ import { sql } from "drizzle-orm";
 import { db } from "../../config/db.js";
 import { env } from "../../config/env.js";
 import { memo } from "../../config/cache.js";
-import { budgetSummary } from "../budgets/index.js";
+import { budgetSummary, loadBudgetSummary } from "../budgets/index.js";
 import { ok, uid, queryMonth } from "../../utils/api.js";
-export const overview = memo(async (user, period) => {
+export async function loadOverview(user: string, period: string, readBudgets = loadBudgetSummary) {
   const start = period + "-01",
     tz = env.APP_TIMEZONE;
   const [budgets, totals, categories, days] = await Promise.all([
-    budgetSummary(user, period),
+    readBudgets(user, period),
     db.execute<{ spent: string; income: string; previous: string }>(sql`
       SELECT sum(amount) FILTER (WHERE transaction_date>=start_at AND direction='out') spent,
         sum(amount) FILTER (WHERE transaction_date>=start_at AND direction='in') income,
@@ -30,7 +30,7 @@ export const overview = memo(async (user, period) => {
       WHERE t.user_id=${user} AND status='confirmed' AND direction='out'
       AND transaction_date >= (${start}::timestamp AT TIME ZONE ${tz})
       AND transaction_date < ((${start}::date+interval '1 month') AT TIME ZONE ${tz})
-      GROUP BY t.category_id,c.id,c.name,c.color,c.icon ORDER BY total DESC`),
+      GROUP BY t.category_id,c.id,c.name,c.color,c.icon ORDER BY total DESC,t.category_id`),
     db.execute<{ date: string; total: string }>(sql`
       WITH daily AS (SELECT (transaction_date AT TIME ZONE ${tz})::date AS spending_date,sum(amount) total
         FROM transactions WHERE user_id=${user} AND status='confirmed' AND direction='out'
@@ -67,7 +67,8 @@ export const overview = memo(async (user, period) => {
     })),
     dailyTrend: days.rows.map((r) => ({ ...r, total: Number(r.total) })),
   };
-});
+}
+export const overview = memo((user, period) => loadOverview(user, period, budgetSummary));
 export function statsRoutes(app: FastifyInstance) {
   app.get("/stats/overview", async (req) =>
     ok(await overview(uid(req), queryMonth(req))),

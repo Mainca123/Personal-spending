@@ -360,6 +360,19 @@ export const userReflectionStats = pgTable("user_reflection_stats", {
     .defaultNow(),
 });
 
+export const aiUsage = pgTable("ai_usage", {
+  userId: uuid("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  usageDay: date("usage_day").notNull(),
+  used: smallint("used").notNull().default(0),
+  lease: uuid("lease"),
+  leaseUntil: timestamp("lease_until", { withTimezone: true }),
+}, (t) => [check("ai_usage_used_check", sql`${t.used} between 0 and 5`)]);
+export const aiReports = pgTable("ai_reports", {
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  subject: text("subject").notNull(),
+  fingerprint: text("fingerprint").notNull(),
+  result: jsonb("result").notNull(),
+}, (t) => [primaryKey({ columns: [t.userId, t.subject] })]);
 export const goalReviews = pgTable("goal_reviews", {
   goalId: uuid("goal_id").primaryKey().references(() => goals.id, { onDelete: "cascade" }),
   fingerprint: text("fingerprint").notNull(),

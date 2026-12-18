@@ -1,12 +1,19 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { idOf, ok, month, uid, today, money } from "../../utils/api.js";
-import { overview } from "../stats/index.js";
-import { ask, comment, limitAI } from "./ai.js";
+import { idOf, ok, month, uid, money } from "../../utils/api.js";
+import { loadOverview } from "../stats/index.js";
+import { analyze, reportCache } from "./analysis.js";
+import { ask, comment } from "./ai.js";
 import { reviewGoal } from "./goals.js";
 
+// Accept digit strings without coercing null, booleans, units or decimals.
+const wholeNumber = z.union([
+  z.number(),
+  z.string().trim().regex(/^\d+$/).transform(Number),
+]);
+
 export async function spending(user: string, period: string) {
-  const s = await overview(user, period);
+  const s = await loadOverview(user, period);
   const categories = new Map<string, string>();
   for (const c of s.byCategory)
     if (c.categoryId) categories.set(c.categoryId, c.categoryName);
@@ -34,11 +41,13 @@ export async function spending(user: string, period: string) {
     ids,
     groups,
     summary: {
-      today: today(),
       month: period,
       previousMonth: s.previousMonthSpent,
       total: s.totalSpent,
-      groups: groups.slice(0, 60),
+      groups: groups.slice(0, 60).map((g) => ({
+        ...g,
+        ...(g.type === "max" && g.budget && { remaining: g.budget - g.spent }),
+      })),
       daily: s.dailyTrend.filter((d) => d.total > 0),
     },
   };
@@ -50,42 +59,74 @@ export function adviceRoutes(app: FastifyInstance) {
   });
   app.post("/ai/spending", async (req) => {
     const { month: period } = z.strictObject({ month }).parse(req.body);
-    limitAI(uid(req));
-    const { ids, groups, summary } = await spending(uid(req), period);
-    const result = await ask(
-      'Phân tích chi tiêu đã xác nhận bằng VND, tỷ trọng, ngày chi nhiều, so tháng trước, tính đến số ngày đã qua. Không suy đoán thu nhập. Đề xuất hành động và hạn mức chi tối đa theo index của groups (0 là chung). Bỏ qua mục tiêu tối thiểu min. Khi ít dữ liệu, nêu rõ và không bịa hạn mức. Trả JSON {"summary":"nhận xét","suggestions":["1-4 việc"],"budgets":[{"index":0,"amountLimit":số nguyên VND dương,"reason":"căn cứ"}]} tối đa 5 hạn mức, mỗi nhóm một lần.',
+    const user = uid(req);
+    const { ids, groups, summary } = await spending(user, period);
+    const cache = reportCache(user, "spending:" + period, {
+      ids: ids.slice(0, 60),
       summary,
-      z.strictObject({
-        summary: comment,
-        suggestions: z.array(comment).min(1).max(4),
-        budgets: z
-          .array(
-            z.strictObject({
-              index: z
-                .number()
-                .int()
-                .min(0)
-                .max(summary.groups.length - 1),
-              amountLimit: money,
-              reason: comment,
-            }),
-          )
-          .max(5),
-      }),
-    );
-    return ok({
-      ...result,
-      budgets: result.budgets
-        .filter(
-          (b, i, a) =>
-            groups[b.index].type !== "min" &&
-            a.findIndex((v) => v.index === b.index) === i,
-        )
-        .map((b) => ({
-          ...b,
-          categoryId: ids[b.index],
-          categoryName: groups[b.index].name,
-        })),
     });
+    const result = await analyze(user, cache, async () => {
+      const proposal = z.object({
+        index: wholeNumber.pipe(
+          z
+            .number()
+            .int()
+            .min(0)
+            .max(summary.groups.length - 1),
+        ),
+        amountLimit: wholeNumber.pipe(money),
+        reason: comment,
+      });
+      const advice = await ask(
+        'Chi tiêu tháng bằng VND. Chỉ ra vấn đề lớn nhất kèm số tiền, ưu tiên nhóm vượt trần (remaining âm). Đưa 1-2 lệnh cụ thể, mạnh dạn như "Dừng mua quần áo đến hết tháng", kèm mức cắt hoặc việc làm ngay. Không kể lại số liệu, không khuyên chung chung, không suy đoán thu nhập hay số ngày đã trôi qua. Nếu thiếu dữ liệu, yêu cầu một việc để bổ sung. JSON {"summary":"một kết luận","suggestions":["hành động"],"budgets":[]}. Chỉ đề xuất tối đa một hạn mức tối đa cho TOÀN THÁNG khi có căn cứ rõ ràng, dạng {"index":0,"amountLimit":số nguyên VND,"reason":"căn cứ"}. Bỏ qua min, nhóm vượt trần và nhóm chưa chi. Không tăng hạn mức, không dùng số dư hoặc giữ nguyên hạn mức.',
+        summary,
+        z.object({
+          summary: comment,
+          suggestions: z.array(comment).min(1),
+          budgets: z.array(proposal.nullable().catch(null)).catch([]),
+        }),
+      );
+      const budget = advice.budgets.find((item) => {
+        if (!item) return false;
+        const { index, amountLimit } = item;
+        const g = groups[index];
+        if (
+          g.type === "min" ||
+          !g.spent ||
+          amountLimit < 1000 ||
+          amountLimit <= g.spent
+        )
+          return false;
+        return (
+          !g.budget ||
+          (amountLimit < g.budget && amountLimit !== g.budget - g.spent)
+        );
+      });
+      // Calculate the largest overrun from the ledger, even if the model
+      // starts its answer with a recap or makes an arithmetic mistake.
+      const worst = summary.groups.reduce((a, b) =>
+        (b.remaining ?? 0) < (a.remaining ?? 0) ? b : a,
+      );
+      const headline =
+        worst.remaining != null && worst.remaining < 0
+          ? `${worst.name} đã vượt hạn mức ${(-worst.remaining).toLocaleString("vi-VN")}đ.`
+          : advice.summary;
+      return {
+        summary: headline,
+        suggestions: [...new Set(advice.suggestions)]
+          .filter((item) => item !== headline)
+          .slice(0, 2),
+        budgets: budget
+          ? [
+              {
+                ...budget,
+                categoryId: ids[budget.index],
+                categoryName: groups[budget.index].name,
+              },
+            ]
+          : [],
+      };
+    });
+    return ok(result);
   });
 }

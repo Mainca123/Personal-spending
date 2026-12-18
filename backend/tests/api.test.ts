@@ -1326,6 +1326,13 @@ it("requires a current positive review and evidence from the owner's linked goal
     await data("POST", path + "/review", {});
     expect((await finish()).statusCode).toBe(409);
     answer.ready = true;
+    await data("PATCH", "/goals/" + task.id, { title: "Chạy 5 km" });
+    expect(await data("POST", path + "/review", {})).toMatchObject({
+      ready: false, unchanged: true, remaining: 3,
+    });
+    expect(ai).toHaveBeenCalledTimes(2);
+    expect((await finish()).statusCode).toBe(409);
+    await data("PATCH", "/goals/" + task.id, { note: "Đã chạy được 5 km" });
     await data("POST", path + "/review", {});
     const list = await data("GET", "/goals?scope=long_term");
     expect(list.find((g: any) => g.id === parent.id)).toMatchObject({
@@ -1348,6 +1355,9 @@ it("requires a current positive review and evidence from the owner's linked goal
 
 it("sends only outgoing aggregates and validates AI budget proposals", async () => {
   const { env } = await import("../src/config/env.js");
+  const { accessToken: auth } = await data("POST", "/auth/register", {
+    email: "advice@example.test", fullName: "Advice", password: "test-fixture-1234",
+  }, "");
   const old = env.NINE_ROUTER_MODEL;
   env.NINE_ROUTER_MODEL = "fixture";
   const ai = vi
@@ -1372,7 +1382,7 @@ it("sends only outgoing aggregates and validates AI budget proposals", async () 
     .mockResolvedValue(Response.json({ choices: [] }));
   try {
     const month = "2038-11";
-    const cat = (await data("GET", "/categories"))[0];
+    const cat = (await data("GET", "/categories", undefined, auth))[0];
     for (const direction of ["in", "out"])
       await data("POST", "/transactions", {
         amount: direction === "in" ? 999888 : 10000,
@@ -1380,8 +1390,8 @@ it("sends only outgoing aggregates and validates AI budget proposals", async () 
         description: "secret-payment",
         direction,
         transactionDate: month + "-07T10:00:00Z",
-      });
-    const advice = await data("POST", "/ai/spending", { month });
+      }, auth);
+    const advice = await data("POST", "/ai/spending", { month }, auth);
     expect(advice.budgets[0]).toMatchObject({
       categoryId: null,
       amountLimit: 120000,
@@ -1389,12 +1399,96 @@ it("sends only outgoing aggregates and validates AI budget proposals", async () 
     const payload = String(ai.mock.calls[0][1]?.body);
     expect(payload).toContain("10000");
     expect(payload).not.toMatch(
-      /999888|secret-payment|owner@example.com|totalIncome/,
+      /999888|secret-payment|advice@example.test|totalIncome/,
     );
-    expect((await call("POST", "/ai/spending", { month })).statusCode).toBe(
+    expect(await data("POST", "/ai/spending", { month }, auth)).toMatchObject({
+      unchanged: true, remaining: 4, budgets: advice.budgets,
+    });
+    expect(ai).toHaveBeenCalledTimes(1);
+    expect((await call("POST", "/ai/spending", { month: "2038-10" }, auth)).statusCode).toBe(
       502,
     );
+    expect((await data("POST", "/ai/spending", { month }, auth)).remaining).toBe(4);
   } finally {
+    ai.mockRestore();
+    env.NINE_ROUTER_MODEL = old;
+  }
+});
+
+it("shares five daily analyses across goals and spending, reuses reports and serializes calls", async () => {
+  const { env } = await import("../src/config/env.js");
+  const { pool } = await import("../src/config/db.js");
+  const { user, accessToken: auth } = await data("POST", "/auth/register", {
+    email: "quota@example.test", fullName: "Quota", password: "test-fixture-1234",
+  }, "");
+  const month = "2038-12";
+  const categories = await data("GET", "/categories", undefined, auth);
+  for (const [i, amount] of [331000, 316000, 123000].entries()) {
+    await data("POST", "/transactions", {
+      amount, direction: "out", categoryId: categories[i].id, description: "Test",
+      transactionDate: month + "-06T10:00:00Z",
+    }, auth);
+  }
+  for (const [i, amountLimit] of [2500000, 200000, 500000, 200000].entries()) {
+    await data("POST", "/budgets", {
+      month, amountLimit, categoryId: i ? categories[i - 1].id : null, autoRenew: false,
+    }, auth);
+  }
+  const goal = await data("POST", "/goals", { scope: "long_term", title: "Đi bộ" }, auth);
+  const review = "/goals/" + goal.id + "/review";
+  const spend = (period = month) => data("POST", "/ai/spending", { month: period }, auth);
+  const old = env.NINE_ROUTER_MODEL;
+  env.NINE_ROUTER_MODEL = "fixture";
+  let release!: () => void;
+  const blocked = new Promise<void>(resolve => { release = resolve; });
+  const ai = vi.spyOn(globalThis, "fetch").mockImplementation(async (_, init) => {
+    await blocked;
+    const input = JSON.parse(JSON.parse(String(init?.body)).messages[1].content);
+    const output = input.goal
+      ? { progress: 0, ready: false, reason: "Chưa tập", nextStep: "Đi bộ 1 km" }
+      : {
+          summary: "Vượt 131.000đ. " + "Dài ".repeat(50),
+          suggestions: ["Dừng mua sắm", "Dừng mua sắm", "Cắt khoản phụ", "Dư thừa"],
+          budgets: [1730000, 1, 184000, 200000].map((amountLimit, index) => ({
+            amountLimit, index, reason: "Không hợp lý",
+          })),
+        };
+    return Response.json({ choices: [{ message: { content: JSON.stringify(output) } }] });
+  });
+  try {
+    const pending = spend();
+    await vi.waitFor(() => expect(ai).toHaveBeenCalledTimes(1));
+    expect((await call("POST", "/ai/spending", { month }, auth)).json().error.code).toBe("AI_BUSY");
+    release();
+    expect(await pending).toMatchObject({
+      remaining: 4, unchanged: false, summary: categories[0].name + " đã vượt hạn mức 131.000đ.",
+      suggestions: ["Dừng mua sắm", "Cắt khoản phụ"], budgets: [],
+    });
+    expect((await spend()).unchanged).toBe(true);
+    expect((await data("POST", review, {}, auth)).remaining).toBe(3);
+    await data("POST", "/transactions", {
+      amount: 10000, direction: "out", categoryId: categories[0].id, description: "Test",
+      transactionDate: month + "-07T10:00:00Z",
+    }, auth);
+    expect(await spend()).toMatchObject({ remaining: 2, unchanged: false });
+    expect((await spend("2038-10")).summary).toBe("Vượt 131.000đ.");
+    expect((await spend("2038-11")).remaining).toBe(0);
+    expect(await spend()).toMatchObject({ remaining: 0, unchanged: true });
+    await data("PATCH", "/goals/" + goal.id, { title: "Đi bộ 10 km" }, auth);
+    for (const res of [
+      await call("POST", review, {}, auth),
+      await call("POST", "/ai/spending", { month: "2039-01" }, auth),
+    ]) {
+      expect(res.statusCode).toBe(429);
+      expect(res.json().error).toMatchObject({ code: "AI_DAILY_LIMIT", message: expect.stringContaining("5 lượt") });
+    }
+    expect(ai).toHaveBeenCalledTimes(5);
+    await pool.query("UPDATE ai_usage SET usage_day=usage_day-1 WHERE user_id=$1", [user.id]);
+    expect(await spend()).toMatchObject({ remaining: 5, unchanged: true });
+    expect((await data("POST", review, {}, auth)).remaining).toBe(4);
+    expect(ai).toHaveBeenCalledTimes(6);
+  } finally {
+    release();
     ai.mockRestore();
     env.NINE_ROUTER_MODEL = old;
   }
@@ -1505,6 +1599,8 @@ it("verifies reminder opt-in, skips completed days and sends once across competi
     await due();
     await runReminders();
     expect(mail).toHaveLength(4);
+    expect(mail[3].text).toContain("chưa thay đổi");
+    expect(api.mock.calls.filter(([url]) => !String(url).includes("resend.com"))).toHaveLength(2);
     failed = false;
     await runReminders();
     expect(mail).toHaveLength(4);

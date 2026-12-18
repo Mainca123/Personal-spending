@@ -108,7 +108,7 @@ async function ensureAutoRenewedBudgets(userId: string, month: string) {
   if (rows[0].initialized) initializedBudgetMonths.set(key, true);
 }
 
-export const budgetSummary = memo(async (user, period) => {
+export async function loadBudgetSummary(user: string, period: string) {
   await ensureAutoRenewedBudgets(user, period);
   const all = await statuses(user, period);
   return {
@@ -116,7 +116,8 @@ export const budgetSummary = memo(async (user, period) => {
     overall: all.find((v) => v.categoryId === null) ?? null,
     byCategory: all.filter((v) => v.categoryId !== null),
   };
-});
+}
+export const budgetSummary = memo(loadBudgetSummary);
 const fields = {
   amountLimit: money,
   budgetType: z.enum(["max", "min"]).optional(),
