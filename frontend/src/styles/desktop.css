@@ -4,6 +4,7 @@
     --side: clamp(184px, 16vw, 232px);
     --inset: clamp(18px, 2vw, 32px);
     --space: 18px;
+    --header-height: 72px;
     background: #f3f7f4;
     color: #193a34;
   }
@@ -14,17 +15,24 @@
   }
   :is(.desktop, .tablet) .sidebar {
     width: var(--side);
-    padding: 18px 12px;
+    padding: 0 0 18px;
     background: white;
   }
   .sidebar .brand {
-    padding: 0 12px 18px;
-    font-size: 1.45rem;
-    border: none;
+    min-height: var(--header-height);
+    padding: 0 20px;
+    font-size: 1.55rem;
+    gap: 8px;
+    border-bottom: 1px solid var(--edge);
+  }
+  .sidebar .gon-mark {
+    width: 46px;
+    height: 46px;
   }
   .sidebar-nav {
     gap: 28px;
-    margin-top: 18px;
+    margin-top: 22px;
+    padding-inline: 12px;
   }
   .sidebar-group {
     gap: 5px;
@@ -47,7 +55,7 @@
   .topbar {
     padding: 14px max(var(--inset), (100% - 1440px)/2 + var(--inset));
     background: #ffffffee;
-    min-height: 72px;
+    min-height: var(--header-height);
   }
   .topbar-title {
     font-size: 1.42rem;
@@ -562,15 +570,140 @@
     background: #edf6f0;
     border-radius: 12px;
   }
-  .desk-journal aside,
-  .desk-entries {
-    display: grid;
-    gap: 16px;
-    min-width: 0;
+  .desk-journal {
+    grid-template-columns: minmax(0, 1fr) clamp(330px, 31vw, 422px);
   }
-  .desk-journal section {
-    padding: 20px;
+  .desk-entries > header,
+  .journal-state,
+  .journal-tabs,
+  .journal-tabs button,
+  .journal-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .desk-entries > header {
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+  .desk-entries .goal-period {
+    border: 1px solid var(--edge);
+    border-radius: 10px;
+    gap: 0;
+  }
+  .desk-entries .goal-period :is(input, button) {
+    min-height: 36px;
+    height: 36px;
+    border: none;
+    font-size: 0.9rem;
+    font-weight: 600;
+  }
+  .desk-entries .goal-period button {
+    width: auto;
+    min-width: 36px;
+    border-radius: 9px;
+  }
+  .desk-entries .goal-period button:not(:disabled):hover {
+    background: #edf6f0;
+  }
+  .journal-state {
+    font-size: 0.81rem;
+    color: var(--quiet);
+    gap: 5px;
+  }
+  .journal-state.qualified {
+    color: #076552;
+  }
+  .journal-tabs {
+    border-bottom: 1px solid var(--edge);
+    gap: clamp(12px, 2vw, 28px);
+    margin-top: 12px;
+  }
+  .journal-tabs button {
+    color: var(--quiet);
+    padding: 11px 2px;
+    border-bottom: 3px solid transparent;
+    font-weight: 600;
+    font-size: 0.92rem;
+  }
+  .journal-tabs span {
+    padding: 2px 8px;
+    border-radius: 20px;
+    background: #eff3f1;
+    font-size: 0.78rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .journal-tabs button[aria-pressed="true"] {
+    color: #065e4d;
+    border-bottom-color: currentColor;
+  }
+  .journal-tabs button[aria-pressed="true"] span {
+    background: #def2e6;
+  }
+  .journal-tabs button:hover {
+    color: #065e4d;
+  }
+  .journal-log {
+    padding-top: 16px;
+    container-type: inline-size;
+  }
+  .journal-write {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 12px;
+  }
+  .journal-write label {
+    grid-column: 1;
+  }
+  .journal-write input {
+    font-size: 0.93rem;
+    font-weight: 400;
+  }
+  .journal-write .btn {
+    height: 44px;
+  }
+  .journal-hint {
+    font-size: 0.83rem;
+    color: var(--quiet);
+    margin-top: 8px;
+  }
+  .journal-hint:first-child {
+    margin-top: 0;
+  }
+  .journal-list li {
+    border-top: 1px solid var(--edge);
+    font-size: 0.94rem;
+    overflow-wrap: anywhere;
+  }
+  .journal-list:not(:empty) {
+    margin-top: 16px;
+  }
+  .journal-list button {
+    width: 36px;
+    height: 36px;
+    color: var(--quiet);
+  }
+  .desk-journal .journal-list button:last-child:hover {
+    background: #fff0f0;
+    color: #a52835;
+  }
+  @container (max-width: 460px) {
+    .journal-actions:has(button + button) {
+      grid-column: 1/-1;
+    }
+  }
+  .journal-summary {
+    min-width: 0;
     border-radius: 16px;
+    background: white;
+    box-shadow: 0 0 0 1px var(--edge);
+    overflow: hidden;
+  }
+  .journal-summary section {
+    border: none;
+    border-radius: 0;
+    padding: 16px 18px;
   }
   .desk-journal .desk-streak {
     background: #10483e;
@@ -590,11 +723,26 @@
     font-weight: 650;
     margin-top: 4px;
   }
-  .desk-streak p {
-    border-top: 1px solid #ffffff30;
-    margin-top: 12px;
-    padding-top: 12px;
-    font-size: 0.9rem;
+  .desk-streak dl > div + div {
+    border-left: 1px solid #ffffff30;
+    padding-left: 14px;
+  }
+  .journal-summary section > p:last-child {
+    font-size: 0.76rem;
+    gap: 6px;
+    justify-content: center;
+  }
+  .journal-summary button[aria-pressed="true"] {
+    box-shadow: inset 0 0 0 2px #116954;
+  }
+  .journal-summary button[aria-pressed="true"].text-white {
+    box-shadow:
+      inset 0 0 0 2px #10483e,
+      inset 0 0 0 4px white;
+  }
+  .journal-summary button:not(:disabled):hover {
+    outline: 1px solid #116954;
+    outline-offset: -1px;
   }
   .desk-journal aside button {
     min-height: 34px;
@@ -745,6 +893,20 @@
     }
     .desk-ledger td .btn {
       white-space: nowrap;
+    }
+    .journal-summary {
+      display: grid;
+      grid-template-columns: minmax(150px, 1fr) minmax(350px, 2fr);
+    }
+    .desk-streak dl {
+      grid-template-columns: 1fr;
+      height: 100%;
+      align-content: space-around;
+    }
+    .desk-streak dl > div + div {
+      border-left: none;
+      border-top: 1px solid #ffffff30;
+      padding: 14px 0 0;
     }
     .desk-journal aside > section > div {
       max-width: none;

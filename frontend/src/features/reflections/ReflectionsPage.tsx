@@ -2,10 +2,10 @@ import { useState } from "react";
 import { MobileJournal } from "./MobileJournal";
 import { useDeviceType } from "../../hooks/useDeviceType";
 import { useQuery } from "@tanstack/react-query";
-import { Award, Flame, Star } from "lucide-react";
+import { Award, Flame, Star, Leaf, Sprout, CircleCheck } from "lucide-react";
 import { apiClient } from "../../lib/api";
 import { dateKey, PeriodPicker } from "../goals/period";
-import { JournalSection } from "./JournalSection";
+import { JournalSection, limits } from "./JournalSection";
 import { historyKey, useJournal, type HistoryDay } from "./data";
 
 function Calendar({
@@ -80,7 +80,7 @@ function Calendar({
             })}
           </div>
           <p className="flex flex-wrap gap-3 text-sm text-slate-600">
-            <span>⬜ Chưa đạt chuẩn</span>
+            <span className="rounded bg-slate-100 px-2">Chưa đạt chuẩn</span>
             <span className="rounded bg-emerald-100 px-2">Giữ chuỗi</span>
             <span className="rounded bg-emerald-700 px-2 text-white">
               Hoàn thiện
@@ -120,12 +120,24 @@ export default function ReflectionsPage() {
   }
   return (
     <div className="desk-journal">
-      <div className="desk-entries">
-        <header className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-3xl font-semibold tracking-tight">
-            Nhật ký việc tốt
-          </h1>
+      <section className="card desk-entries">
+        <header>
           <PeriodPicker value={date} onChange={setDate} max={dateKey()} />
+          {day && (
+            <span
+              className={
+                "journal-state" + (day.isGoodQualified ? " qualified" : "")
+              }
+            >
+              {day.isGoodQualified && <CircleCheck size={15} />}
+              {date === dateKey() ? "Hôm nay · " : ""}
+              {day.isDayComplete
+                ? "Đã hoàn thiện"
+                : day.isGoodQualified
+                  ? "Đã giữ chuỗi"
+                  : "Chưa giữ chuỗi"}
+            </span>
+          )}
         </header>
         {journal.isError && (
           <button onClick={() => journal.refetch()}>
@@ -135,16 +147,27 @@ export default function ReflectionsPage() {
         {journal.isPending && <p>Đang tải nhật ký…</p>}
         {day && (
           <>
-            <div className="chips">
+            <div
+              className="journal-tabs"
+              role="group"
+              aria-label="Loại ghi chép"
+            >
               {(["good", "bad"] as const).map((type) => (
                 <button
                   key={type}
-                  className={"btn " + (kind === type ? "primary" : "")}
+                  type="button"
                   aria-pressed={kind === type}
                   onClick={() => setKind(type)}
                 >
-                  {type === "good" ? "Việc tốt" : "Cần cải thiện"} (
-                  {day[type].length})
+                  {type === "good" ? (
+                    <Leaf size={18} aria-hidden="true" />
+                  ) : (
+                    <Sprout size={18} aria-hidden="true" />
+                  )}
+                  {type === "good" ? "Việc tốt" : "Cần cải thiện"}
+                  <span>
+                    {day[type].length}/{limits[type]}
+                  </span>
                 </button>
               ))}
             </div>
@@ -155,8 +178,8 @@ export default function ReflectionsPage() {
             ))}
           </>
         )}
-      </div>
-      <aside>
+      </section>
+      <aside className="journal-summary">
         {day && (
           <section className="desk-streak">
             <dl>
@@ -182,17 +205,6 @@ export default function ReflectionsPage() {
                 </div>
               ))}
             </dl>
-            <p>
-              {date === dateKey()
-                ? "Hôm nay"
-                : date.split("-").reverse().join("/")}{" "}
-              ·{" "}
-              {day.isDayComplete
-                ? "Đã hoàn thiện nhật ký"
-                : day.isGoodQualified
-                  ? "Đã giữ chuỗi"
-                  : "Chưa đạt chuẩn"}
-            </p>
           </section>
         )}
         <Calendar selected={date} onSelect={setDate} />

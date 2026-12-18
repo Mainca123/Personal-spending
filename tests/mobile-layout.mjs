@@ -299,7 +299,11 @@ try {
           date: url.searchParams.get("date") || today,
         },
         "reflections/history": [
-          { date: today, isQualified: true, isComplete: !!journal.bad.length },
+          {
+            date: today,
+            isQualified: !!journal.good.length,
+            isComplete: !!journal.good.length && !!journal.bad.length,
+          },
         ],
         reminders: {
           enabled: false,
@@ -767,9 +771,21 @@ try {
   await complete.waitFor();
   if (!(await complete.isDisabled())) throw Error("Long term goal gate");
   await page.goto("http://127.0.0.1:5188/reflections");
-  await page.getByLabel("Việc tốt đã làm").waitFor();
+  const goodEntry = page.getByLabel("Việc tốt đã làm");
+  await goodEntry.fill("Tưới cây");
   await page.getByRole("button", { name: /^Cần cải thiện/ }).click();
-  await page.getByLabel("Điều chưa tốt trong ngày").waitFor();
+  await page.getByLabel("Điều chưa tốt trong ngày").fill("Ngủ muộn");
+  await page.getByLabel("Cách cải thiện lần sau").fill("Đặt giờ đi ngủ");
+  await page.getByRole("button", { name: "Ghi lại" }).click();
+  await page.getByText("Ngủ muộn", { exact: true }).waitFor();
+  await page.getByRole("button", { name: /^Việc tốt/ }).click();
+  if ((await goodEntry.inputValue()) !== "Tưới cây")
+    throw Error("Journal draft lost on tab change");
+  await page.getByRole("button", { name: "Ghi lại" }).click();
+  await page.getByRole("button", { name: "Sửa Tưới cây" }).click();
+  await goodEntry.fill("Tưới hoa");
+  await page.getByRole("button", { name: "Lưu chỉnh sửa" }).click();
+  await page.getByText("Tưới hoa", { exact: true }).waitFor();
 } finally {
   await browser?.close();
   await server.close();

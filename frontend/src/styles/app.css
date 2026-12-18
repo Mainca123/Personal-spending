@@ -214,6 +214,15 @@
 .error {
   color: #ac293e;
 }
+.btn.logout {
+  color: #a52835;
+  background: #fff0f0;
+  border-color: #f6c9cc;
+}
+.btn.logout:hover:not(:disabled) {
+  background: #ffe1e3;
+  border-color: #eda3a9;
+}
 .error,
 .notice {
   padding: 12px 15px;

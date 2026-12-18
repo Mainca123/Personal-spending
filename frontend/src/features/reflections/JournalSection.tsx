@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   useMutation,
   useIsMutating,
@@ -46,6 +46,10 @@ export function JournalSection({
   const [content, setContent] = useState(mobile?.item?.content ?? "");
   const [plan, setPlan] = useState(mobile?.item?.improvementPlan ?? "");
   const [editing, setEditing] = useState<Item | null>(mobile?.item ?? null);
+  const desktopInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (editing) desktopInput.current?.focus();
+  }, [editing]);
   const [message, setMessage] = useState("");
   const client = useQueryClient();
   const key = journalKey(day.date);
@@ -271,31 +275,79 @@ export function JournalSection({
         )}
       </form>
     );
-  const heading = good ? "việc tốt" : "điều cần cải thiện";
-  const field =
-    "min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 disabled:bg-slate-50";
   return (
-    <section
-      className={
-        "min-w-0 space-y-3 rounded-2xl border bg-white p-4 " +
-        (good ? "border-emerald-200" : "border-indigo-200")
-      }
-    >
-      <h2
-        className={
-          "flex items-center gap-2 text-lg font-semibold " +
-          (good ? "text-emerald-800" : "text-indigo-800")
-        }
-      >
-        <Icon size={21} />
-        {rows.length} / {limit} {heading}
-      </h2>
-      <p className="text-sm text-slate-600">
-        {good
-          ? "Tối thiểu 1/ngày để giữ chuỗi."
-          : "Tối thiểu 1, tối đa 2/ngày để cải thiện bản thân mà vẫn giữ tâm lý tích cực."}
+    <div className="journal-log">
+      {full && !editing ? (
+        <p className="journal-hint">
+          Bạn đã ghi đủ {limit} {good ? "việc tốt" : "điều cần cải thiện"} trong
+          ngày.
+        </p>
+      ) : (
+        <form className="journal-write" onSubmit={submit}>
+          <label>
+            {good ? "Việc tốt đã làm" : "Điều chưa tốt trong ngày"}
+            <input
+              ref={desktopInput}
+              maxLength={300}
+              required
+              disabled={locked}
+              value={content}
+              placeholder={
+                good
+                  ? "Ví dụ: Giúp bạn sửa xe"
+                  : "Ví dụ: Mình đã thức quá khuya"
+              }
+              onChange={(e) => setContent(e.target.value)}
+            />
+          </label>
+          {!good && (
+            <label>
+              Cách cải thiện lần sau
+              <input
+                required
+                placeholder="Ví dụ: Đặt nhắc nhở trước giờ ngủ"
+                disabled={locked}
+                maxLength={300}
+                value={plan}
+                onChange={(e) => setPlan(e.target.value)}
+              />
+            </label>
+          )}
+          <div className="journal-actions">
+            <button
+              type="submit"
+              className="btn primary"
+              disabled={locked || !content.trim() || (!good && !plan.trim())}
+            >
+              {editing ? "Lưu chỉnh sửa" : "Ghi lại"}
+            </button>
+            {editing && (
+              <button
+                type="button"
+                className="btn"
+                disabled={busy}
+                onClick={reset}
+              >
+                Hủy sửa
+              </button>
+            )}
+          </div>
+        </form>
+      )}
+      <p role="status" className="journal-hint">
+        {message ? (
+          <span className="journal-feedback" key={message}>
+            {message}
+          </span>
+        ) : (
+          !full &&
+          !editing &&
+          (good
+            ? "Ghi ít nhất 1 việc tốt mỗi ngày để giữ chuỗi."
+            : "Để hoàn thiện nhật ký, hãy ghi 1 việc tốt và 1 điều cần cải thiện.")
+        )}
       </p>
-      <ul className="divide-y divide-slate-100">
+      <ul className="journal-list">
         {rows.map((row) => (
           <li
             className="flex items-center justify-between gap-2 py-2"
@@ -338,68 +390,6 @@ export function JournalSection({
           </li>
         ))}
       </ul>
-      <form className="grid gap-2" onSubmit={submit}>
-        <label>
-          {good ? "Việc tốt đã làm" : "Điều chưa tốt trong ngày"}
-          <input
-            className={field}
-            maxLength={300}
-            required
-            disabled={locked}
-            value={content}
-            onChange={(e) => setContent(e.target.value)}
-          />
-        </label>
-        {!good && (
-          <label>
-            Cách cải thiện lần sau *
-            <input
-              className={field}
-              required
-              placeholder="Ví dụ: Đặt nhắc nhở sớm hơn 15 phút"
-              disabled={locked}
-              maxLength={300}
-              value={plan}
-              onChange={(e) => setPlan(e.target.value)}
-            />
-          </label>
-        )}
-        <div className="flex gap-2">
-          <button
-            className={
-              "min-h-11 rounded-lg px-4 text-white disabled:opacity-50 " +
-              (good ? "bg-emerald-700" : "bg-indigo-700")
-            }
-            disabled={locked || !content.trim() || (!good && !plan.trim())}
-          >
-            {editing ? "Lưu chỉnh sửa" : "Ghi lại"}
-          </button>
-          {editing && (
-            <button
-              type="button"
-              className="min-h-11 px-3"
-              disabled={busy}
-              onClick={reset}
-            >
-              Hủy sửa
-            </button>
-          )}
-        </div>
-      </form>
-      {full && (
-        <p className="text-sm">
-          {good
-            ? "Tuyệt vời! Bạn đã ghi đủ 5/5 việc tốt trong ngày."
-            : "Đủ 2 điều cần cải thiện rồi — hãy tập trung vào việc làm tốt hơn vào ngày mai nhé!"}
-        </p>
-      )}
-      <p role="status" className="text-sm font-medium text-indigo-800">
-        {message && (
-          <span className="journal-feedback" key={message}>
-            {message}
-          </span>
-        )}
-      </p>
-    </section>
+    </div>
   );
 }

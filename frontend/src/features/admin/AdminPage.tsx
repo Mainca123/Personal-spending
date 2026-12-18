@@ -91,7 +91,7 @@ export default function AdminPage() {
             </Button>
           </form>
           <Button
-            className="admin-logout"
+            className="admin-logout logout"
             disabled={signOut.isPending}
             onClick={() => signOut.mutate()}
           >

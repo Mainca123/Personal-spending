@@ -1,5 +1,12 @@
 import { Link, useSearchParams } from "react-router-dom";
-import { BellRing, ChevronRight, KeyRound, Landmark, Tags } from "lucide-react";
+import {
+  BellRing,
+  ChevronRight,
+  KeyRound,
+  Landmark,
+  LogOut,
+  Tags,
+} from "lucide-react";
 import { useDeviceType } from "../../hooks/useDeviceType";
 import { useMutation } from "@tanstack/react-query";
 import { apiClient, logout, useAuth } from "../../lib/api";
@@ -80,8 +87,12 @@ export default function SettingsPage() {
         <p>{user.email}</p>
         <ErrorText error={signOut.error} />
         <div className="chips">
-          <Button onClick={() => signOut.mutate()} disabled={signOut.isPending}>
-            Đăng xuất
+          <Button
+            className="logout"
+            onClick={() => signOut.mutate()}
+            disabled={signOut.isPending}
+          >
+            <LogOut size={16} aria-hidden="true" /> Đăng xuất
           </Button>
           {user.role === "admin" && <Link to="/admin">Quản trị (Admin)</Link>}
         </div>
