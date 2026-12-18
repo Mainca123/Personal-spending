@@ -4,7 +4,13 @@ import { apiClient } from "../../lib/api";
 import { useWrite } from "../../lib/data";
 import type { Goal } from "./data";
 
-export function GoalReview({ goal }: { goal: Goal }) {
+export function GoalReview({
+  goal,
+  disabled = false,
+}: {
+  goal: Goal;
+  disabled?: boolean;
+}) {
   const review = useWrite(
     () => apiClient.post("/goals/" + goal.id + "/review", {}),
     undefined,
@@ -15,7 +21,7 @@ export function GoalReview({ goal }: { goal: Goal }) {
     <div className="coach-results goal-review">
       {goal.steps && (
         <strong>
-          {goal.steps.done}/{goal.steps.total} mục tiêu con đã xong
+          Đã xong {goal.steps.done}/{goal.steps.total} bước ngày và tháng
         </strong>
       )}
       {result ? (
@@ -44,7 +50,10 @@ export function GoalReview({ goal }: { goal: Goal }) {
       <small>
         9Router sẽ nhận tên, ghi chú và tiến độ của nhóm mục tiêu này.
       </small>
-      <Button onClick={() => review.mutate()} disabled={review.isPending}>
+      <Button
+        onClick={() => review.mutate()}
+        disabled={disabled || review.isPending}
+      >
         <Sparkles size={16} />
         {review.isPending
           ? "Đang đánh giá…"

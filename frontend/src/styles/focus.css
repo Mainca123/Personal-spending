@@ -1,0 +1,374 @@
+@media (max-width: 767px) {
+  body:has(dialog.focus-screen[open]) {
+    overflow: hidden;
+  }
+  .mobile .focus-screen {
+    width: 100%;
+    max-width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    inset: 0;
+    margin: 0;
+    padding: calc(14px + env(safe-area-inset-top))
+      calc(var(--pad) + env(safe-area-inset-right))
+      calc(18px + env(safe-area-inset-bottom))
+      calc(var(--pad) + env(safe-area-inset-left));
+    background: var(--paper);
+    border: 0;
+    border-radius: 0;
+    overscroll-behavior: contain;
+    color: inherit;
+  }
+  .mobile .focus-screen[open],
+  .mobile .focus-form,
+  .mobile .journal-write:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .mobile .focus-form,
+  .journal-write {
+    flex: 1 0 auto;
+  }
+  .mobile .focus-screen[open] > *,
+  .mobile .focus-form > * {
+    flex-shrink: 0;
+    min-width: 0;
+  }
+  .mobile .focus-screen[open] > .focus-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 2px;
+  }
+  .focus-scroll > * {
+    flex-shrink: 0;
+  }
+  .focus-screen > header {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+  }
+  .mobile .content .focus-screen > header h2 {
+    font-size: 22px;
+    letter-spacing: -0.7px;
+  }
+  .mobile
+    .content.with-actions
+    .focus-screen
+    :is(input, textarea, select, button) {
+    scroll-margin-block: 15px;
+  }
+  .mobile .focus-screen :is(input:not([type="checkbox"]), textarea, select) {
+    border-radius: 13px;
+    border: 1px solid var(--edge);
+    font-size: 16px;
+    min-height: 48px;
+    padding: 10px 12px;
+  }
+  .mobile .focus-screen textarea {
+    min-height: 90px;
+    resize: vertical;
+  }
+  .mobile .focus-screen select {
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .mobile .focus-screen .goal-period input {
+    padding-inline: 5px;
+  }
+  .mobile .focus-submit {
+    margin-top: auto;
+    min-height: 50px;
+    font-weight: 670;
+  }
+  .mobile .focus-submit:disabled {
+    opacity: 1;
+    background: #dee7e3;
+    color: #516661;
+    border: 0;
+  }
+  .focus-dock {
+    z-index: 30;
+    position: fixed;
+    inset: auto 0 var(--nav-height);
+    padding: 12px calc(var(--pad) + env(safe-area-inset-right)) 12px
+      calc(var(--pad) + env(safe-area-inset-left));
+    background: var(--paper);
+  }
+  .mobile .focus-dock .btn {
+    width: 100%;
+    font-size: 16px;
+    font-weight: 660;
+    min-height: 50px;
+  }
+  .focus-hero {
+    isolation: isolate;
+    position: relative;
+    overflow: hidden;
+    padding: 18px 17px 16px;
+    background: var(--ink);
+    color: white;
+    border-radius: 20px;
+  }
+  .focus-hero > svg {
+    height: 100%;
+    width: 44%;
+    position: absolute;
+    right: 0;
+    top: 0;
+    z-index: -1;
+  }
+  .focus-hero:not(.journal-hero) > svg {
+    mask-image:
+      linear-gradient(90deg, transparent, #000 30%),
+      linear-gradient(0deg, transparent 8%, #000 36%);
+    mask-composite: intersect;
+  }
+  .focus-hero > div {
+    display: grid;
+    gap: 5px;
+    width: 65%;
+  }
+  .mobile .focus-hero small {
+    color: #c8eae0;
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .mobile .content .focus-hero h2 {
+    color: white;
+    font-size: clamp(21px, 6.5vw, 26px);
+    letter-spacing: -0.8px;
+  }
+  .focus-hero em {
+    font-style: normal;
+    color: #d1fb98;
+  }
+  .focus-hero progress {
+    --bar: #d1fb98;
+    display: block;
+    margin-top: 14px;
+    height: 7px;
+    background: #427668;
+  }
+  .focus-hero progress::-webkit-progress-bar {
+    background: #427668;
+  }
+  .focus-tabs {
+    display: flex;
+    background: #dee7e3;
+    padding: 3px;
+    gap: 3px;
+    border-radius: 15px;
+  }
+  .focus-tabs button {
+    flex: 1;
+    min-height: 44px;
+    min-width: 0;
+    border-radius: 12px;
+    font-size: 13px;
+    font-weight: 550;
+    color: var(--quiet);
+  }
+  .focus-tabs button[aria-pressed="true"] {
+    background: white;
+    color: var(--key);
+    font-weight: 680;
+    box-shadow: 0 1px 3px #19372c15;
+  }
+  .focus-stack,
+  .focus-field {
+    display: grid;
+    gap: 9px;
+  }
+  .focus-task {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr);
+    gap: 0 4px;
+    align-items: center;
+  }
+  .focus-task + .focus-task,
+  .journal-block .focus-open {
+    border-top: 1px solid var(--edge);
+  }
+  .focus-task [role="alert"] {
+    grid-column: 1/-1;
+  }
+  .focus-check {
+    width: 44px;
+    height: 48px;
+    display: grid;
+    place-items: center;
+  }
+  .focus-check span {
+    display: grid;
+    place-items: center;
+    border: 1.6px solid var(--quiet);
+    border-radius: 8px;
+    width: 23px;
+    height: 23px;
+  }
+  .focus-check[aria-pressed="true"] span {
+    background: #075844;
+    border: none;
+    color: white;
+  }
+  .focus-open {
+    display: flex;
+    text-align: left;
+    align-items: center;
+    width: 100%;
+    gap: 8px;
+    min-height: 64px;
+    padding-block: 10px;
+  }
+  .focus-open > svg,
+  .focus-open small,
+  .focus-stack small,
+  .journal-block small,
+  .journal-state small {
+    color: var(--quiet);
+  }
+  .focus-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+    font-weight: 640;
+    background: #dcf3e9;
+    color: var(--key);
+    padding: 5px 10px;
+    border-radius: 18px;
+  }
+  .mobile .focus-screen .goal-review {
+    background: #fff0df;
+    color: #77411c;
+    border-radius: 17px;
+    gap: 10px;
+  }
+  .mobile .focus-screen .goal-review .btn {
+    width: 100%;
+    color: var(--key);
+    font-weight: 650;
+  }
+  .mobile .focus-screen .goal-review small {
+    color: #77411c;
+  }
+  .journal-hero {
+    background: #204639;
+  }
+  .mobile .journal-block .pocket-heading {
+    justify-content: flex-start;
+    margin-bottom: 9px;
+  }
+  .mobile .journal-block .pocket-heading small {
+    margin-left: auto;
+    white-space: nowrap;
+  }
+  .mobile .content .journal-block h2 {
+    font-size: 15px;
+  }
+  .journal-block .pocket-symbol {
+    width: 36px;
+    height: 36px;
+    border-radius: 13px;
+  }
+  .journal-block .focus-open {
+    min-height: 50px;
+    padding: 11px 0;
+  }
+  .journal-block .focus-open:last-child {
+    padding-bottom: 2px;
+  }
+  .journal-empty,
+  .focus-prompt {
+    display: flex;
+    gap: 10px;
+    padding: 12px;
+    border-radius: 14px;
+    background: #dcf3e9;
+    color: var(--key);
+  }
+  .journal-empty {
+    min-height: 48px;
+    align-items: center;
+    width: 100%;
+    justify-content: space-between;
+    font-weight: 620;
+    text-align: left;
+  }
+  .focus-prompt {
+    flex-direction: column;
+    padding: 18px;
+  }
+  .focus-prompt h2 {
+    color: #122f2b;
+  }
+  .mobile .improve,
+  .mobile .pocket-symbol[data-tone="sprout"] {
+    background: #ede9ff;
+    color: #6246a6;
+  }
+  .journal-state {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    color: var(--quiet);
+  }
+  .journal-feedback {
+    font-size: 14px;
+    color: var(--key);
+  }
+}
+@media (max-width: 767px) and (max-height: 800px) {
+  .mobile .content:has(> .focus-dock) {
+    gap: 8px;
+  }
+  .mobile .content:has(> .focus-dock) .pocket-heading {
+    min-height: 39px;
+  }
+  .mobile .content:has(> .focus-dock) .focus-task .focus-open {
+    min-height: 60px;
+    padding-block: 8px;
+  }
+  .mobile .card.journal-block {
+    padding-block: 12px;
+  }
+  .mobile .journal-block .pocket-heading {
+    margin-bottom: 6px;
+  }
+  .mobile .focus-hero {
+    padding-block: 14px;
+  }
+  .mobile .focus-screen .goal-review {
+    gap: 7px;
+    padding: 12px;
+    font-size: 14px;
+  }
+  .mobile .focus-screen .card {
+    padding-block: 12px;
+  }
+  .mobile .focus-screen .focus-stack {
+    gap: 6px;
+  }
+}
+@media (max-width: 355px) {
+  .mobile .focus-hero {
+    padding: 14px;
+  }
+  .mobile .focus-hero > div {
+    width: 70%;
+  }
+  .mobile .focus-hero > svg {
+    width: 39%;
+  }
+  .mobile .focus-hero small {
+    font-size: 12px;
+  }
+  .mobile .focus-task {
+    gap: 0;
+  }
+}

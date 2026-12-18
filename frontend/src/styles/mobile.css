@@ -38,8 +38,7 @@
     line-height: 1.35;
   }
   .mobile .card,
-  .pocket-list,
-  .pocket-plan {
+  .pocket-list {
     border: none;
     background: white;
     border-radius: 20px;
@@ -511,29 +510,6 @@
     min-height: 0;
     padding: 3px;
     scroll-padding-block: 8px;
-  }
-  .pocket-plan,
-  .pocket-journal {
-    display: grid;
-    gap: 9px;
-    padding: 16px;
-  }
-  .pocket-journal {
-    background: #dcf3e9;
-    color: var(--ink);
-    border-radius: 20px;
-    padding-block: 10px 15px;
-    font-size: 13px;
-  }
-  .pocket-journal progress {
-    background: #bcded0;
-  }
-  .pocket-plan .btn {
-    color: var(--key);
-  }
-  .pocket-step {
-    font-size: 13px;
-    margin-top: 8px;
   }
   .mobile .content :is(.pocket-row, .pocket-advice, .btn):active {
     opacity: 0.8;

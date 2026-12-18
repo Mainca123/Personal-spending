@@ -47,14 +47,77 @@ try {
     autoRenew: true,
     warnThreshold: 80,
   };
+  const today = new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "Asia/Ho_Chi_Minh",
+  }).format(new Date());
+  const month = today.slice(0, 7);
   const goal = {
-    id: "g",
-    title: "Học tiếng Anh mỗi ngày để đạt IELTS 7.0",
-    scope: "daily",
     priority: 1,
     isCompleted: false,
-    periodKey: "2026-12-18",
+    periodKey: today,
+    scope: "daily",
+    parentId: null,
   };
+  const initialGoals = [
+    {
+      ...goal,
+      id: "g",
+      scope: "long_term",
+      periodKey: null,
+      title: "Chạy liên tục 5 km",
+      steps: { done: 3, total: 5 },
+    },
+    {
+      ...goal,
+      id: "a",
+      scope: "monthly",
+      periodKey: "2025-10",
+      title: "Chạy liên tục 2 km",
+      parentId: "g",
+      isCompleted: true,
+    },
+    {
+      ...goal,
+      id: "b",
+      scope: "monthly",
+      periodKey: "2025-11",
+      title: "Chạy liên tục 4 km",
+      parentId: "g",
+      isCompleted: true,
+    },
+    {
+      ...goal,
+      id: "c",
+      scope: "monthly",
+      periodKey: month,
+      title: "Chạy thử đủ 5 km",
+      parentId: "g",
+    },
+    { ...goal, id: "run", title: "Chạy nhẹ 20 phút", parentId: "c" },
+    { ...goal, id: "read", title: "Đọc 10 trang sách", priority: 2 },
+    {
+      ...goal,
+      id: "stretch",
+      title: "Giãn cơ buổi sáng",
+      parentId: "c",
+      isCompleted: true,
+    },
+  ];
+  let goals, journal;
+  function resetData() {
+    goals = structuredClone(initialGoals);
+    journal = {
+      date: today,
+      good: [
+        { id: "meal", content: "Mình đã nấu cơm mang đi làm." },
+        { id: "bike", content: "Mình giúp bạn sửa chiếc xe đạp." },
+      ],
+      bad: [],
+      isGoodQualified: true,
+      stats: { totalPoints: 240, currentStreak: 6, longestStreak: 12 },
+    };
+  }
+  resetData();
   const tx = {
     id: "t",
     amount: 1200000,
@@ -123,6 +186,41 @@ try {
     if (!url.pathname.startsWith("/api/")) return r.continue();
     const key = url.pathname.slice(8);
     const scope = url.searchParams.get("scope");
+    const req = r.request(),
+      method = req.method(),
+      body = req.postDataJSON();
+    const respond = (data) => r.fulfill({ json: { success: true, data } });
+    if (key.startsWith("goals/") && method === "DELETE") {
+      goals = goals.filter((g) => g.id !== key.split("/")[1]);
+      return respond(null);
+    }
+    if (key.startsWith("reflections/") && method === "DELETE") {
+      journal.bad = journal.bad.filter((g) => g.id !== key.split("/")[1]);
+      return respond(null);
+    }
+    if (key === "goals" && method === "POST") {
+      const saved = { ...goal, ...body, id: "new" + goals.length };
+      goals.push(saved);
+      return respond(saved);
+    }
+    if (key.startsWith("goals/") && method === "PATCH") {
+      const g = goals.find((g) => g.id === key.split("/")[1]);
+      Object.assign(g, body);
+      approved = false;
+      return respond(g);
+    }
+    if (key === "reflections" && method === "POST") {
+      const item = { id: "added", ...body };
+      journal[body.type].push(item);
+      return respond({ item, stats: journal.stats, pointsEarned: 5 });
+    }
+    if (key.startsWith("reflections/") && method === "PATCH") {
+      const item = [...journal.good, ...journal.bad].find(
+        (g) => g.id === key.split("/")[1],
+      );
+      Object.assign(item, body);
+      return respond({ item, stats: journal.stats });
+    }
     const data =
       {
         "auth/refresh": { user, accessToken: "sample" },
@@ -174,30 +272,28 @@ try {
         ],
         "banks/catalog": [],
         "goals/summary": { daily: { total: 1, completed: 0 } },
-        goals: [
-          {
-            ...goal,
-            scope,
-            steps: { done: 1, total: 1 },
-            isCompleted: scope === "monthly",
-            parentId: scope === "monthly" ? "g" : null,
-            review: approved
+        goals: goals
+          .filter((g) => !scope || g.scope === scope)
+          .map((g) =>
+            g.id === "g" && approved
               ? {
-                  ready: true,
-                  progress: 100,
-                  reason: "Đạt đủ các mốc.",
-                  nextStep: "Duy trì luyện tập.",
+                  ...g,
+                  review: {
+                    ready: true,
+                    progress: 100,
+                    reason: "Đạt đủ các mốc.",
+                    nextStep: "Duy trì luyện tập.",
+                  },
                 }
-              : undefined,
-          },
-        ],
+              : g,
+          ),
         reflections: {
-          date: "2026-12-18",
-          good: [],
-          bad: [],
-          stats: { totalPoints: 500, currentStreak: 3, longestStreak: 7 },
+          ...journal,
+          date: url.searchParams.get("date") || today,
         },
-        "reflections/history": [],
+        "reflections/history": [
+          { date: today, isQualified: true, isComplete: !!journal.bad.length },
+        ],
         reminders: {
           enabled: false,
           time: "20:00",
@@ -289,6 +385,7 @@ try {
       "qr",
     ]) {
       approved = false;
+      resetData();
       await page.goto("http://127.0.0.1:5188/" + name);
       await page
         .locator(".pocket-header h1")
@@ -333,24 +430,89 @@ try {
         )
           throw Error("Wrong expense data");
       }
+      const buttonNamed = (name) =>
+        page.getByRole("button", { name, exact: true });
       if (name === "goals") {
-        await page.getByRole("button", { name: "Thêm", exact: true }).click();
+        await buttonNamed("Thêm mục tiêu").click();
         await report("goal-editor", width);
-        await page.getByLabel("Đóng", { exact: true }).click();
-        await page.getByText("Dài hạn", { exact: true }).first().click();
-        await report("long", width);
-        const button = page.locator(
-          'button[aria-label^="Đổi trạng thái"]:visible',
-        );
-        if (!(await button.isDisabled()))
-          throw Error("completion is not locked");
-        await page.getByText("Đánh giá với AI", { exact: true }).click();
+        await buttonNamed("Theo tháng").click();
+        await buttonNamed("Theo ngày").click();
+        await page.getByLabel("Tên mục tiêu").fill("Chạy thêm 5 phút");
+        await page.getByLabel("Thuộc mục tiêu tháng").selectOption("c");
+        await buttonNamed("Lưu mục tiêu").click();
+        await page.getByText("Chạy thêm 5 phút", { exact: true }).waitFor();
+        if (goals.at(-1).parentId !== "c" || goals.at(-1).periodKey !== today)
+          throw Error("Goal link failed");
+        await buttonNamed("Hoàn thành Chạy thêm 5 phút").click();
+        await buttonNamed("Bỏ hoàn thành Chạy thêm 5 phút").waitFor();
+        await page.getByText("Chạy thêm 5 phút", { exact: true }).click();
+        await buttonNamed("Sửa").click();
+        await page.getByLabel("Tên mục tiêu").fill("Bài tập mới");
+        await buttonNamed("Lưu mục tiêu").click();
         await page
-          .getByText("Đủ căn cứ", { exact: false })
-          .first()
-          .waitFor({ timeout: 3000 });
-        if (await button.isDisabled()) throw Error("completion is locked");
+          .locator("dialog")
+          .getByText("Bài tập mới", { exact: true })
+          .waitFor();
+        await buttonNamed("Sửa").click();
+        page.once("dialog", (d) => d.accept());
+        await buttonNamed("Xóa mục tiêu").click();
+        await page.locator("dialog").waitFor({ state: "hidden" });
+        if (goals.some((g) => g.title === "Bài tập mới"))
+          throw Error("Goal not deleted");
+        await buttonNamed("Xem lộ trình").click();
+        await buttonNamed("Thêm mốc").click();
+        if (
+          (await page.getByLabel("Thuộc mục tiêu dài hạn").inputValue()) !== "g"
+        )
+          throw Error("Missing milestone link");
+        await buttonNamed("Quay lại").click();
+        await report("long", width);
+        const finish = buttonNamed("Hoàn thành mục tiêu");
+        if (!(await finish.isDisabled()))
+          throw Error("completion is not locked");
+        await buttonNamed("Hoàn thành Chạy thử đủ 5 km").click();
+        await buttonNamed("Đánh giá với AI").click();
+        await page.getByText("Đủ căn cứ", { exact: false }).first().waitFor();
         await report("review", width);
+        if (await finish.isDisabled()) throw Error("completion is locked");
+        await finish.click();
+        await page.locator("dialog").waitFor({ state: "hidden" });
+        if (!goals[0].isCompleted) throw Error("Failed to complete goal");
+      }
+      if (name === "reflections") {
+        await buttonNamed("Viết nhật ký").click();
+        const dialog = page.locator("dialog");
+        await dialog
+          .getByLabel("Điều cần cải thiện")
+          .fill("Mình thức quá khuya.");
+        if (!(await buttonNamed("Lưu nhật ký").isDisabled()))
+          throw Error("Missing improvement allowed");
+        await dialog
+          .getByLabel("Cách cải thiện lần sau")
+          .fill("Tắt điện thoại lúc 22 giờ.");
+        await buttonNamed("Việc tốt").click();
+        await buttonNamed("Cần cải thiện").click();
+        await report("journal-editor", width);
+        await buttonNamed("Lưu nhật ký").click();
+        await page.getByText("Đã hoàn tất", { exact: true }).waitFor();
+        await page.getByText("Mình thức quá khuya.", { exact: false }).click();
+        await dialog
+          .getByLabel("Cách cải thiện lần sau")
+          .fill("Đi ngủ trước 23 giờ.");
+        await buttonNamed("Lưu thay đổi").click();
+        await page.getByText("Lần sau · Đi ngủ trước 23 giờ.").waitFor();
+        await buttonNamed("Xem lại nhật ký").click();
+        await report("history", width);
+        await buttonNamed("Về hôm nay").click();
+        await page.getByText("Lần sau · Đi ngủ trước 23 giờ.").click();
+        page.once("dialog", (d) => d.accept());
+        await buttonNamed("Xóa ghi chép").click();
+        await page.getByText("Đã ghi 1/2 phần").waitFor();
+        await buttonNamed("Viết nhật ký").click();
+        await buttonNamed("Việc tốt").click();
+        await dialog.getByLabel("Việc tốt đã làm").fill("Tưới cây giúp bạn");
+        await buttonNamed("Lưu nhật ký").click();
+        await page.getByText("Tưới cây giúp bạn").waitFor();
       }
       if (name === "settings") {
         await page.getByText("Nhắc việc qua email").click();
@@ -412,6 +574,14 @@ try {
   await page.locator(".desktop .kpis").waitFor();
   if (await page.locator(".pocket-dock").count())
     throw Error("Mobile navigation visible on desktop");
+  await page.goto("http://127.0.0.1:5188/goals");
+  await page.locator(".desktop .goal-toolbar").first().waitFor();
+  await page.locator(".goal-toolbar button").first().click();
+  await page.getByRole("dialog", { name: "Thêm mục tiêu" }).waitFor();
+  await page.getByLabel("Đóng", { exact: true }).click();
+  await page.goto("http://127.0.0.1:5188/reflections");
+  await page.getByLabel("Việc tốt đã làm").waitFor();
+  await page.getByLabel("Điều chưa tốt trong ngày").waitFor();
 } finally {
   await browser?.close();
   await server.close();

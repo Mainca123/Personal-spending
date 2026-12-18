@@ -1,0 +1,429 @@
+import { useState } from "react";
+import { useIsMutating, useQueryClient } from "@tanstack/react-query";
+import {
+  CalendarDays,
+  Check,
+  ChevronRight,
+  Flag,
+  LockKeyhole,
+  Pencil,
+  Plus,
+  Target,
+} from "lucide-react";
+import {
+  FocusHero,
+  FocusScreen,
+  periodLabel,
+} from "../../components/MobileFocus";
+import { ErrorText } from "../../components/ui";
+import { apiClient } from "../../lib/api";
+import { useWrite } from "../../lib/data";
+import {
+  useGoals,
+  useToggle,
+  goalTreeKey,
+  type Goal,
+  type Scope,
+} from "./data";
+import { dateKey, PeriodPicker } from "./period";
+import { GoalEditor } from "./GoalEditor";
+import { GoalReview } from "./GoalReview";
+
+const count = (rows: Goal[]) => rows.filter((g) => g.isCompleted).length;
+const priority = (g: Goal) =>
+  "Ưu tiên " + ["", "cao", "trung bình", "thấp"][g.priority];
+const label = (g: Goal) => (g.periodKey ? periodLabel(g.periodKey) : "Dài hạn");
+
+function GoalRow({
+  goal,
+  caption,
+  open,
+}: {
+  goal: Goal;
+  caption: string;
+  open: (id: string) => void;
+}) {
+  const toggle = useToggle(goal);
+  const big = goal.scope === "long_term";
+  return (
+    <li className="focus-task">
+      {big ? (
+        <span className="pocket-symbol" data-tone="car">
+          <Flag size={19} />
+        </span>
+      ) : (
+        <button
+          type="button"
+          className="focus-check"
+          aria-pressed={goal.isCompleted}
+          aria-label={
+            (goal.isCompleted ? "Bỏ hoàn thành " : "Hoàn thành ") + goal.title
+          }
+          onClick={() => toggle.mutate(!goal.isCompleted)}
+        >
+          <span>{goal.isCompleted && <Check size={17} strokeWidth={3} />}</span>
+        </button>
+      )}
+      <button className="focus-open" onClick={() => open(goal.id)}>
+        <span className="pocket-copy">
+          <strong
+            className={goal.isCompleted ? "line-through text-slate-500" : ""}
+          >
+            {goal.title}
+          </strong>
+          <small>{caption}</small>
+        </span>
+        <ChevronRight size={17} />
+      </button>
+      <ErrorText error={toggle.error} />
+    </li>
+  );
+}
+
+function GoalDetail({
+  goal,
+  childrenList,
+  parent,
+  open,
+  close,
+  edit,
+  add,
+  refreshing,
+}: {
+  goal: Goal;
+  childrenList: Goal[];
+  parent?: Goal;
+  open: (id: string) => void;
+  close: () => void;
+  edit: () => void;
+  add: () => void;
+  refreshing: boolean;
+}) {
+  const toggle = useToggle(goal);
+  const pending = useIsMutating({ mutationKey: ["toggle-goal"] }) > 0;
+  const big = goal.scope === "long_term";
+  const locked =
+    big && !goal.isCompleted && (!goal.review?.ready || pending || refreshing);
+  const done = count(childrenList);
+  return (
+    <FocusScreen
+      title={big ? "Lộ trình" : "Chi tiết mục tiêu"}
+      close={close}
+      busy={toggle.isPending}
+    >
+      <div className="focus-scroll">
+        <section className="card focus-stack">
+          <div className="pocket-heading">
+            <span className="focus-label">
+              <Flag size={15} />
+              {label(goal)}
+            </span>
+            <button className="pocket-link" onClick={edit}>
+              <Pencil size={16} />
+              Sửa
+            </button>
+          </div>
+          <h2>{goal.title}</h2>
+          <small>{priority(goal)}</small>
+          {goal.note && <p className="whitespace-pre-wrap">{goal.note}</p>}
+          {parent && (
+            <button className="pocket-row" onClick={() => open(parent.id)}>
+              <Target size={22} />
+              <span className="pocket-copy">
+                <small>
+                  Thuộc mục tiêu{" "}
+                  {parent.scope === "monthly" ? "tháng" : "dài hạn"}
+                </small>
+                <strong>{parent.title}</strong>
+              </span>
+              <ChevronRight size={17} />
+            </button>
+          )}
+          {childrenList.length > 0 && (
+            <>
+              <progress
+                aria-label="Tiến độ các mốc"
+                value={done}
+                max={childrenList.length}
+              />
+              <small>
+                {done}/{childrenList.length} {big ? "mốc tháng" : "việc"} đã
+                xong
+              </small>
+            </>
+          )}
+        </section>
+        {goal.scope !== "daily" && (
+          <section>
+            <div className="pocket-heading">
+              <h2>{big ? "Các mốc theo tháng" : "Việc theo ngày"}</h2>
+              <button className="pocket-link" onClick={add}>
+                <Plus size={16} />
+                {big ? "Thêm mốc" : "Thêm việc"}
+              </button>
+            </div>
+            {childrenList.length ? (
+              <ul className="pocket-list">
+                {childrenList.map((g) => (
+                  <GoalRow key={g.id} goal={g} caption={label(g)} open={open} />
+                ))}
+              </ul>
+            ) : (
+              <p>Chưa có {big ? "mốc tháng" : "việc theo ngày"}.</p>
+            )}
+          </section>
+        )}
+        {big && !goal.isCompleted && (
+          <GoalReview
+            goal={goal}
+            disabled={pending || refreshing || !goal.steps?.done}
+          />
+        )}
+      </div>
+      <ErrorText error={toggle.error} />
+      <button
+        className="btn primary focus-submit"
+        disabled={locked || toggle.isPending}
+        onClick={() => toggle.mutate(!goal.isCompleted, { onSuccess: close })}
+      >
+        {locked ? <LockKeyhole size={18} /> : <Check size={19} />}
+        {goal.isCompleted ? "Mở lại mục tiêu" : "Hoàn thành mục tiêu"}
+      </button>
+    </FocusScreen>
+  );
+}
+
+type Editor = { goal?: Goal; parent?: Goal };
+export default function MobileGoals() {
+  const query = useGoals();
+  const client = useQueryClient();
+  const [scope, setScope] = useState<Scope>("daily");
+  const [day, setDay] = useState(() => dateKey());
+  const [month, setMonth] = useState(() => dateKey().slice(0, 7));
+  const [picker, setPicker] = useState(false);
+  const [path, setPath] = useState<string[]>([]);
+  const [editor, setEditor] = useState<Editor>();
+  const open = (id: string) =>
+    setPath((p) =>
+      p.includes(id) ? p.slice(0, p.indexOf(id) + 1) : [...p, id],
+    );
+  const close = () => setPath((p) => p.slice(0, -1));
+  const remove = useWrite(
+    (id: string) => apiClient.delete("/goals/" + id),
+    () => {
+      setEditor(undefined);
+      close();
+    },
+    ["goals"],
+    (_, id) => {
+      client.setQueryData<Goal[]>(goalTreeKey, (rows) =>
+        rows?.filter((g) => g.id !== id),
+      );
+    },
+  );
+  const rows = query.data ?? [];
+  const lookup = new Map(rows.map((g) => [g.id, g]));
+  const current = lookup.get(path[path.length - 1]);
+  const period =
+    scope === "daily" ? day : scope === "monthly" ? month : undefined;
+  const list = rows.filter(
+    (g) => g.scope === scope && (!period || g.periodKey === period),
+  );
+  const done = count(list);
+  const plans = rows.filter((g) => g.scope === "long_term" && !g.isCompleted);
+  function group(completed: boolean, title: string) {
+    const group = list.filter((g) => g.isCompleted === completed);
+    if (!group.length) return null;
+    return (
+      <section>
+        <div className="pocket-heading">
+          <h2>
+            {title} · {group.length}
+          </h2>
+        </div>
+        <ul className="pocket-list">
+          {group.map((g) => {
+            const caption =
+              g.scope === "long_term"
+                ? g.isCompleted
+                  ? "Đã hoàn thành"
+                  : g.steps?.total
+                    ? g.steps.done +
+                      "/" +
+                      g.steps.total +
+                      " bước · Xem lộ trình"
+                    : "Chưa có mốc tháng"
+                : (lookup.get(g.parentId ?? "")?.title ?? priority(g));
+            return (
+              <GoalRow key={g.id} goal={g} caption={caption} open={open} />
+            );
+          })}
+        </ul>
+      </section>
+    );
+  }
+  function saved(goal: Goal) {
+    if (!editor?.parent && !editor?.goal) {
+      setScope(goal.scope);
+      if (goal.periodKey)
+        (goal.scope === "daily" ? setDay : setMonth)(goal.periodKey);
+      window.scrollTo(0, 0);
+    }
+    setEditor(undefined);
+  }
+  const editing = editor?.goal;
+  const owner = editor?.parent;
+  const editScope =
+    editing?.scope ??
+    (owner ? (owner.scope === "long_term" ? "monthly" : "daily") : scope);
+  const editPeriod =
+    editing?.periodKey ??
+    (editScope === "monthly"
+      ? month
+      : owner?.periodKey && owner.periodKey !== day.slice(0, 7)
+        ? owner.periodKey + "-01"
+        : day);
+  return (
+    <>
+      <div className="focus-tabs" role="group" aria-label="Phạm vi mục tiêu">
+        {(["daily", "monthly", "long_term"] as const).map((s, i) => (
+          <button
+            key={s}
+            aria-pressed={scope === s}
+            onClick={() => {
+              setScope(s);
+              setPicker(false);
+            }}
+          >
+            {[day === dateKey() ? "Hôm nay" : "Ngày", "Tháng", "Dài hạn"][i]}
+          </button>
+        ))}
+      </div>
+      {query.isPending ? (
+        <p>Đang tải mục tiêu…</p>
+      ) : query.isError ? (
+        <button className="btn" onClick={() => query.refetch()}>
+          Tải mục tiêu thất bại · Thử lại
+        </button>
+      ) : (
+        <>
+          <FocusHero
+            label={period ? periodLabel(period) : "Mục tiêu dài hạn"}
+            title={
+              <>
+                <em>
+                  {done}/{list.length}
+                </em>{" "}
+                đã xong
+              </>
+            }
+            subtitle={
+              !list.length
+                ? "Chưa có mục tiêu"
+                : done === list.length
+                  ? "Đã xong tất cả"
+                  : "Còn " +
+                    (list.length - done) +
+                    (scope === "daily" ? " việc" : " mục tiêu")
+            }
+            progress={list.length ? (100 * done) / list.length : 0}
+          />
+          {period && (
+            <div className="pocket-heading">
+              <button
+                className="pocket-link"
+                aria-expanded={picker}
+                onClick={() => setPicker(!picker)}
+              >
+                <CalendarDays size={17} />
+                Đổi {scope === "daily" ? "ngày" : "tháng"}
+              </button>
+              {plans.length > 0 && (
+                <button
+                  className="pocket-link"
+                  onClick={() =>
+                    plans.length === 1
+                      ? open(plans[0].id)
+                      : setScope("long_term")
+                  }
+                >
+                  Xem lộ trình
+                  <ChevronRight size={16} />
+                </button>
+              )}
+            </div>
+          )}
+          {period && picker && (
+            <PeriodPicker
+              value={period}
+              onChange={scope === "daily" ? setDay : setMonth}
+            />
+          )}
+          {group(
+            false,
+            scope === "daily"
+              ? "Cần làm"
+              : scope === "monthly"
+                ? "Mốc cần đạt"
+                : "Đang theo dõi",
+          )}
+          {group(true, "Đã xong")}
+          {!list.length && (
+            <p className="card">Chọn “Thêm mục tiêu” để bắt đầu.</p>
+          )}
+        </>
+      )}
+      <div className="focus-dock">
+        <button
+          className="btn primary"
+          disabled={query.isPending}
+          onClick={() => setEditor({})}
+        >
+          <Plus size={20} />
+          Thêm mục tiêu
+        </button>
+      </div>
+      {current && !editor && (
+        <GoalDetail
+          key={current.id}
+          goal={current}
+          parent={lookup.get(current.parentId ?? "")}
+          childrenList={rows
+            .filter((g) => g.parentId === current.id)
+            .sort((a, b) =>
+              (a.periodKey ?? "").localeCompare(b.periodKey ?? ""),
+            )}
+          refreshing={query.isFetching || query.isError}
+          open={open}
+          close={close}
+          edit={() => {
+            remove.reset();
+            setEditor({ goal: current });
+          }}
+          add={() => setEditor({ parent: current })}
+        />
+      )}
+      {editor && (
+        <GoalEditor
+          scope={editScope}
+          period={editScope === "long_term" ? undefined : editPeriod}
+          parents={rows}
+          goal={editing}
+          onClose={() => setEditor(undefined)}
+          mobile={{
+            parent: owner,
+            onSaved: saved,
+            onDelete: editing
+              ? () => {
+                  if (window.confirm("Xóa mục tiêu “" + editing.title + "”?"))
+                    remove.mutate(editing.id);
+                }
+              : undefined,
+            deleting: remove.isPending,
+            deleteError: remove.error,
+          }}
+        />
+      )}
+    </>
+  );
+}

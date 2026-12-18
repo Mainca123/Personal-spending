@@ -18,22 +18,32 @@ export interface Goal {
   priority: number;
   isCompleted: boolean;
   steps?: { total: number; done: number };
-  review?: { progress: number; ready: boolean; reason: string; nextStep: string } | null;
+  review?: {
+    progress: number;
+    ready: boolean;
+    reason: string;
+    nextStep: string;
+  } | null;
 }
 export const goalsKey = (scope: Scope, period?: string) =>
   ["goals", scope, period ?? "all"] as const;
 
-export function useGoals(scope: Scope, period?: string) {
-  const params = new URLSearchParams({ scope });
+export const goalTreeKey = ["goals", "tree"] as const;
+export function useGoals(scope?: Scope, period?: string) {
+  const params = new URLSearchParams();
+  if (scope) params.set("scope", scope);
   if (period) params.set("periodKey", period);
   const query = useQuery({
-    queryKey: goalsKey(scope, period),
-    queryFn: () => apiClient.get<Goal[]>("/goals?" + params),
+    queryKey: scope ? goalsKey(scope, period) : goalTreeKey,
+    queryFn: () => apiClient.get<Goal[]>(scope ? "/goals?" + params : "/goals"),
   });
   // Keep server-confirmed rows in cache. A later tap takes precedence while
   // earlier requests for the same row are being sent in order.
   const pending = useMutationState({
-    filters: { mutationKey: ["toggle-goal", scope], status: "pending" },
+    filters: {
+      mutationKey: scope ? ["toggle-goal", scope] : ["toggle-goal"],
+      status: "pending",
+    },
     select: (mutation) =>
       [
         mutation.options.mutationKey?.[2],
@@ -59,8 +69,15 @@ export function useToggle(goal: Goal) {
       apiClient.patch<Goal>("/goals/" + goal.id + "/toggle", {
         isCompleted: done,
       }),
-    onMutate: () => client.cancelQueries(filter),
+    onMutate: () =>
+      Promise.all([
+        client.cancelQueries(filter),
+        client.cancelQueries({ queryKey: goalTreeKey }),
+      ]),
     onSuccess: (confirmed) => {
+      client.setQueryData<Goal[]>(goalTreeKey, (rows) =>
+        rows?.map((row) => (row.id === goal.id ? confirmed : row)),
+      );
       client.setQueriesData<Goal[]>(filter, (rows) =>
         rows?.map((g) => (g.id === goal.id ? confirmed : g)),
       );

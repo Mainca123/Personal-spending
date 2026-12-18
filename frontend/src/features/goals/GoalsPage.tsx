@@ -1,3 +1,4 @@
+import MobileGoals from "./MobileGoals";
 import { useState } from "react";
 import { useDeviceType } from "../../hooks/useDeviceType";
 import { Pencil, Plus, Trash2 } from "lucide-react";
@@ -25,7 +26,6 @@ function GoalColumn({
   childrenByMonth: Goal[];
 }) {
   const query = useGoals(scope, period);
-  const { mobile } = useDeviceType();
   const client = useQueryClient();
   const [filter, setFilter] = useState("all");
   const [editor, setEditor] = useState<Goal | "new" | null>(null);
@@ -42,9 +42,6 @@ function GoalColumn({
   const visible = rows.filter(
     (g) => filter === "all" || g.isCompleted === (filter === "done"),
   );
-  if (mobile && scope === "long_term")
-    visible.sort((a, b) => Number(a.isCompleted) - Number(b.isCompleted));
-  const compact = mobile && scope !== "long_term";
   return (
     <div className="space-y-4">
       <div className="goal-toolbar flex flex-wrap items-center justify-between gap-2">
@@ -88,27 +85,19 @@ function GoalColumn({
                 (m) => m.parentId === g.id,
               );
               return (
-                <li
-                  key={g.id}
-                  id={"goal-" + g.id}
-                  className={compact ? "space-y-2 py-2" : "space-y-2 py-4"}
-                >
-                  {!compact && (
-                    <>
-                      <p className="text-xs text-slate-600">
-                        Ưu tiên {["", "cao", "trung bình", "thấp"][g.priority]}
-                      </p>
-                      <h3
-                        className={
-                          "break-words font-semibold " +
-                          (g.isCompleted ? "text-slate-500 line-through" : "")
-                        }
-                      >
-                        {g.title}
-                      </h3>
-                    </>
-                  )}
-                  {!compact && g.note && (
+                <li key={g.id} id={"goal-" + g.id} className="space-y-2 py-4">
+                  <p className="text-xs text-slate-600">
+                    Ưu tiên {["", "cao", "trung bình", "thấp"][g.priority]}
+                  </p>
+                  <h3
+                    className={
+                      "break-words font-semibold " +
+                      (g.isCompleted ? "text-slate-500 line-through" : "")
+                    }
+                  >
+                    {g.title}
+                  </h3>
+                  {g.note && (
                     <p className="whitespace-pre-wrap break-words text-sm text-slate-600">
                       {g.note}
                     </p>
@@ -117,20 +106,13 @@ function GoalColumn({
                     <div className="rounded-lg bg-slate-50 p-2">
                       <p className="text-sm">Mục tiêu tháng trực thuộc</p>
                       <GoalProgress rows={children} />
-                      {mobile &&
-                        children.map((m) => (
-                          <p className="pocket-step" key={m.id}>
-                            {m.isCompleted ? "✓" : "○"} {m.periodKey} ·{" "}
-                            {m.title}
-                          </p>
-                        ))}
                     </div>
                   )}
                   {g.scope === "long_term" && !g.isCompleted && (
                     <GoalReview goal={g} />
                   )}
                   <div className="flex flex-wrap items-center justify-between gap-1">
-                    <GoalStatus goal={g} compact={compact} />
+                    <GoalStatus goal={g} />
                     <div className="flex">
                       <button
                         className="grid size-11 place-items-center"
@@ -152,11 +134,6 @@ function GoalColumn({
                       </button>
                     </div>
                   </div>
-                  {compact && g.note && (
-                    <p className="whitespace-pre-wrap break-words pl-7 text-sm text-slate-600">
-                      {g.note}
-                    </p>
-                  )}
                 </li>
               );
             })}
@@ -180,52 +157,17 @@ function GoalColumn({
 }
 
 export default function GoalsPage() {
+  return useDeviceType().mobile ? <MobileGoals /> : <DesktopGoals />;
+}
+function DesktopGoals() {
   const [tab, setTab] = useState<Scope>("daily");
   const [day, setDay] = useState(() => dateKey());
   const [month, setMonth] = useState(() => dateKey().slice(0, 7));
   const parents = useGoals("long_term");
   const monthly = useGoals("monthly");
-  const { mobile } = useDeviceType();
-  const focus = parents.data?.find((g) => !g.isCompleted);
   return (
     <div className="space-y-5 text-slate-900">
       <h1 className="text-3xl font-semibold tracking-tight">Mục tiêu</h1>
-      {mobile && tab !== "long_term" && (
-        <section className="pocket-plan">
-          <small>Mục tiêu dài hạn</small>
-          <h2>{focus?.title ?? "Lập kế hoạch dài hạn"}</h2>
-          {focus && (
-            <>
-              <progress
-                max={100}
-                value={
-                  focus.review?.progress ??
-                  (focus.steps?.total
-                    ? (focus.steps.done * 100) / focus.steps.total
-                    : 0)
-                }
-                aria-label="Tiến độ dài hạn"
-              />
-              <small>
-                {focus.review
-                  ? "AI đánh giá " +
-                    focus.review.progress +
-                    "% · " +
-                    focus.review.nextStep
-                  : focus.steps?.total
-                    ? focus.steps.done +
-                      "/" +
-                      focus.steps.total +
-                      " bước đã xong"
-                    : "Liên kết các mục tiêu tháng để theo dõi tiến độ."}
-              </small>
-            </>
-          )}
-          <button className="btn" onClick={() => setTab("long_term")}>
-            {focus ? "Xem lộ trình và đánh giá" : "Mở mục tiêu dài hạn"}
-          </button>
-        </section>
-      )}
       <nav
         aria-label="Phạm vi mục tiêu"
         className="flex gap-1 rounded-xl bg-slate-100 p-1 lg:hidden"
@@ -254,11 +196,9 @@ export default function GoalsPage() {
               (s !== tab ? "hidden lg:block" : "")
             }
           >
-            {!mobile && (
-              <h2 className="text-xl font-semibold">
-                Mục tiêu {names[s].toLowerCase()}
-              </h2>
-            )}
+            <h2 className="text-xl font-semibold">
+              Mục tiêu {names[s].toLowerCase()}
+            </h2>
             {s === "daily" && <PeriodPicker value={day} onChange={setDay} />}
             {s === "monthly" && (
               <PeriodPicker value={month} onChange={setMonth} />

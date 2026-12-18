@@ -30,13 +30,22 @@ interface Reward {
   stats: Stats;
 }
 
-export function JournalSection({ day, type }: { day: Journal; type: Kind }) {
+export const limits = { good: 5, bad: 2 };
+export function JournalSection({
+  day,
+  type,
+  mobile,
+}: {
+  day: Journal;
+  type: Kind;
+  mobile?: { item?: Item; onSaved: (message: string) => void };
+}) {
   const good = type === "good";
-  const limit = good ? 5 : 2;
+  const limit = limits[type];
   const rows = day[type];
-  const [content, setContent] = useState("");
-  const [plan, setPlan] = useState("");
-  const [editing, setEditing] = useState<Item | null>(null);
+  const [content, setContent] = useState(mobile?.item?.content ?? "");
+  const [plan, setPlan] = useState(mobile?.item?.improvementPlan ?? "");
+  const [editing, setEditing] = useState<Item | null>(mobile?.item ?? null);
   const [message, setMessage] = useState("");
   const client = useQueryClient();
   const key = journalKey(day.date);
@@ -62,8 +71,13 @@ export function JournalSection({ day, type }: { day: Journal; type: Kind }) {
           ...body,
         });
       if (change.action === "edit")
-        return apiClient.patch<Partial<Reward>>("/reflections/" + change.id, body);
-      return apiClient.delete<Partial<Reward> | null>("/reflections/" + change.id);
+        return apiClient.patch<Partial<Reward>>(
+          "/reflections/" + change.id,
+          body,
+        );
+      return apiClient.delete<Partial<Reward> | null>(
+        "/reflections/" + change.id,
+      );
     },
     onMutate: async (change) => {
       setMessage("");
@@ -105,8 +119,8 @@ export function JournalSection({ day, type }: { day: Journal; type: Kind }) {
               failure.response?.status === 422 ||
               failure.code === "LIMIT_EXCEEDED"
             ? "Chưa lưu được. Hãy kiểm tra nội dung và giới hạn " +
-                limit +
-                " mục mỗi ngày."
+              limit +
+              " mục mỗi ngày."
             : "Chưa lưu được thay đổi. Vui lòng thử lại.",
       );
     },
@@ -120,11 +134,21 @@ export function JournalSection({ day, type }: { day: Journal; type: Kind }) {
         } else if (reward?.item) {
           rows = upsertById(rows, reward.item);
         } else if (change.action === "edit") {
-          rows = rows.map((row) => row.id === change.id
-            ? { ...row, content: change.content, improvementPlan: change.improvementPlan }
-            : row);
+          rows = rows.map((row) =>
+            row.id === change.id
+              ? {
+                  ...row,
+                  content: change.content,
+                  improvementPlan: change.improvementPlan,
+                }
+              : row,
+          );
         }
-        const next = { ...current, [type]: rows, stats: reward?.stats ?? current.stats };
+        const next = {
+          ...current,
+          [type]: rows,
+          stats: reward?.stats ?? current.stats,
+        };
         return {
           ...next,
           isGoodQualified: next.good.length > 0,
@@ -132,18 +156,22 @@ export function JournalSection({ day, type }: { day: Journal; type: Kind }) {
         };
       });
       if (change.action === "add" && reward?.stats) {
-        setMessage(
+        const success =
           "Đã ghi nhật ký" +
-            (reward.pointsEarned ? " · +" + reward.pointsEarned + "đ" : "") +
-            (reward.streakBonus
-              ? " · Chúc mừng chuỗi " +
-                reward.stats.currentStreak +
-                " ngày! +" +
-                reward.streakBonus +
-                "đ"
-              : ""),
+          (reward.pointsEarned ? " · +" + reward.pointsEarned + "đ" : "") +
+          (reward.streakBonus
+            ? " · Chúc mừng chuỗi " +
+              reward.stats.currentStreak +
+              " ngày! +" +
+              reward.streakBonus +
+              "đ"
+            : "");
+        if (mobile) mobile.onSaved(success);
+        else setMessage(success);
+      } else if (mobile)
+        mobile.onSaved(
+          change.action === "delete" ? "Đã xóa ghi chép." : "Đã lưu thay đổi.",
         );
-      }
       if (change.action !== "delete" || editing?.id === change.id) reset();
       // Streaks and points are shared by all days. Re-read other days when
       // opened, and reconcile this day too if a response omitted its stats.
@@ -161,7 +189,88 @@ export function JournalSection({ day, type }: { day: Journal; type: Kind }) {
     },
   });
   const locked = busy || (full && !editing);
+  function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (!locked && content.trim() && (good || plan.trim()))
+      save.mutate({
+        action: editing ? "edit" : "add",
+        id: editing?.id,
+        content: content.trim(),
+        improvementPlan: good ? undefined : plan.trim(),
+      });
+  }
   const Icon = good ? Leaf : Sprout;
+  if (mobile)
+    return (
+      <form className="focus-form" onSubmit={submit}>
+        <div className={"focus-prompt" + (good ? "" : " improve")}>
+          <Icon size={23} />
+          <h2>
+            {good
+              ? "Bạn đã làm được điều gì tốt?"
+              : "Có điều gì bạn muốn làm khác đi?"}
+          </h2>
+        </div>
+        {full && !editing ? (
+          <p>Đã ghi đủ {limit} mục cho phần này.</p>
+        ) : (
+          <>
+            <label>
+              {good ? "Việc tốt đã làm" : "Điều cần cải thiện"}
+              <textarea
+                maxLength={300}
+                placeholder={
+                  good
+                    ? "Một việc nhỏ cũng đáng ghi lại…"
+                    : "Ví dụ: Mình đã thức quá khuya."
+                }
+                required
+                disabled={locked}
+                value={content}
+                onChange={(e) => setContent(e.target.value)}
+              />
+            </label>
+            {!good && (
+              <label>
+                Cách cải thiện lần sau
+                <textarea
+                  maxLength={300}
+                  placeholder="Ví dụ: Tắt điện thoại lúc 22 giờ."
+                  required
+                  disabled={locked}
+                  value={plan}
+                  onChange={(e) => setPlan(e.target.value)}
+                />
+              </label>
+            )}
+            {message && <p role="alert">{message}</p>}
+            <button
+              className="btn primary focus-submit"
+              disabled={locked || !content.trim() || (!good && !plan.trim())}
+            >
+              {editing ? "Lưu thay đổi" : "Lưu nhật ký"}
+            </button>
+            {editing && (
+              <button
+                className="btn danger"
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  if (window.confirm("Xóa ghi chép “" + editing.content + "”?"))
+                    save.mutate({
+                      action: "delete",
+                      id: editing.id,
+                      content: "",
+                    });
+                }}
+              >
+                Xóa ghi chép
+              </button>
+            )}
+          </>
+        )}
+      </form>
+    );
   const heading = good ? "việc tốt" : "điều cần cải thiện";
   const field =
     "min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 disabled:bg-slate-50";
@@ -229,19 +338,7 @@ export function JournalSection({ day, type }: { day: Journal; type: Kind }) {
           </li>
         ))}
       </ul>
-      <form
-        className="grid gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!locked && content.trim() && (good || plan.trim()))
-            save.mutate({
-              action: editing ? "edit" : "add",
-              id: editing?.id,
-              content: content.trim(),
-              improvementPlan: good ? undefined : plan.trim(),
-            });
-        }}
-      >
+      <form className="grid gap-2" onSubmit={submit}>
         <label>
           {good ? "Việc tốt đã làm" : "Điều chưa tốt trong ngày"}
           <input

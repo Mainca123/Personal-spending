@@ -255,6 +255,8 @@ export default function AppShell() {
     user = useAuth((s) => s.session!.user),
     { pathname, search } = useLocation();
   const quick = pathname === "/" || pathname === "/expenses";
+  const hasActions =
+    quick || pathname === "/goals" || pathname === "/reflections";
   useEffect(() => {
     if (mobile) window.scrollTo(0, 0);
   }, [mobile, pathname, search]);
@@ -308,7 +310,9 @@ export default function AppShell() {
             </div>
           </header>
         )}
-        <main className={mobile && quick ? "content with-actions" : "content"}>
+        <main
+          className={mobile && hasActions ? "content with-actions" : "content"}
+        >
           <ReturnDialog user={user.id} />
           <Suspense fallback={<p>Đang tải…</p>}>
             <Outlet />
