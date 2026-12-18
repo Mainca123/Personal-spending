@@ -16,12 +16,12 @@ export function useTodayReflection() {
     queryFn: () => apiClient.get<Reflection>("/reflections?date=" + day),
   });
 }
-export function useGoalSummary(month: string) {
-  const day = dateKey();
+type GoalCount = { total: number; completed: number };
+export function useGoalSummary(month: string, day = dateKey()) {
   return useQuery({
     queryKey: ["goals", "summary", day, month],
     queryFn: () =>
-      apiClient.get<{ daily: { total: number; completed: number } }>(
+      apiClient.get<Record<"daily" | "monthly" | "longTerm", GoalCount>>(
         "/goals/summary?date=" + day + "&month=" + month,
       ),
   });

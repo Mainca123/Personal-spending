@@ -20,19 +20,15 @@ export async function spending(user: string, period: string) {
   for (const b of s.categoryBudgets)
     if (b.categoryId && b.categoryName)
       categories.set(b.categoryId, b.categoryName);
-  const ids = [null, ...categories.keys()];
+  const spentById = new Map(s.byCategory.map((c) => [c.categoryId, c.total]));
+  const budgetById = new Map(s.categoryBudgets.map((b) => [b.categoryId, b]));
+  const ids = [null, ...categories.keys()].slice(0, 60);
   const groups = ids.map((id, index) => {
-    const b =
-      id === null
-        ? s.overallBudget
-        : s.categoryBudgets.find((b) => b.categoryId === id);
+    const b = id === null ? s.overallBudget : budgetById.get(id);
     return {
       index,
       name: id === null ? "Chung cả tháng" : categories.get(id),
-      spent:
-        id === null
-          ? s.totalSpent
-          : (s.byCategory.find((c) => c.categoryId === id)?.total ?? 0),
+      spent: id === null ? s.totalSpent : (spentById.get(id) ?? 0),
       budget: b?.amountLimit,
       type: b?.budgetType,
     };
@@ -44,7 +40,7 @@ export async function spending(user: string, period: string) {
       month: period,
       previousMonth: s.previousMonthSpent,
       total: s.totalSpent,
-      groups: groups.slice(0, 60).map((g) => ({
+      groups: groups.map((g) => ({
         ...g,
         ...(g.type === "max" && g.budget && { remaining: g.budget - g.spent }),
       })),
@@ -62,7 +58,7 @@ export function adviceRoutes(app: FastifyInstance) {
     const user = uid(req);
     const { ids, groups, summary } = await spending(user, period);
     const cache = reportCache(user, "spending:" + period, {
-      ids: ids.slice(0, 60),
+      ids,
       summary,
     });
     const result = await analyze(user, cache, async () => {

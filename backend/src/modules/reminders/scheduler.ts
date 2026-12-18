@@ -4,7 +4,7 @@ import { ApiError } from "../../utils/api.js";
 import { analyze, reportCache } from "../advice/analysis.js";
 import { aiAvailable, ask, comment } from "../advice/ai.js";
 import { spending } from "../advice/index.js";
-import { loadGoals, tree } from "../advice/goals.js";
+import { goalIndex, loadGoals, tree } from "../advice/goals.js";
 import { deliver, mailAvailable } from "./index.js";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -40,17 +40,18 @@ async function digest(user: string, day: string) {
     spending(user, period),
     loadGoals(user),
   ]);
+  const index = goalIndex(all);
   const goals = all
     .filter((g) => g.scope === "long_term" || g.periodKey?.startsWith(period))
     .slice(0, 80)
     .map((g) => {
-      const branch = g.scope === "long_term" ? tree(all, g.id) : null;
+      const branch = g.scope === "long_term" ? tree(index, g.id) : null;
       return {
         title: g.title,
         period: g.periodKey,
         scope: g.scope,
         done: g.isCompleted,
-        parent: all.find((p) => p.id === g.parentId)?.title,
+        parent: g.parentId ? index.byId.get(g.parentId)?.title : undefined,
         ...(branch && {
           steps: branch.steps.length,
           completedSteps: branch.done,

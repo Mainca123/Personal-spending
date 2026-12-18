@@ -34,12 +34,26 @@ export function GoalStatus({ goal }: { goal: Goal }) {
 }
 
 export function GoalProgress({ rows }: { rows: Goal[] }) {
-  const done = rows.filter((g) => g.isCompleted).length;
-  const percent = rows.length ? Math.round((done * 100) / rows.length) : 0;
+  return (
+    <GoalCounts
+      total={rows.length}
+      completed={rows.filter((g) => g.isCompleted).length}
+    />
+  );
+}
+
+export function GoalCounts({
+  total,
+  completed,
+}: {
+  total: number;
+  completed: number;
+}) {
+  const percent = total ? Math.round((completed * 100) / total) : 0;
   return (
     <div className="space-y-1 text-sm text-slate-600">
       <p>
-        Hoàn thành {done}/{rows.length} mục tiêu · {percent}%
+        Hoàn thành {completed}/{total} mục tiêu · {percent}%
       </p>
       <progress
         aria-label="Tiến độ mục tiêu"

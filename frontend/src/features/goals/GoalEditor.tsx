@@ -5,14 +5,13 @@ import { dateKey } from "./period";
 import { X } from "lucide-react";
 import { apiClient } from "../../lib/api";
 import { upsertById, useWrite } from "../../lib/data";
-import { goalTreeKey, goalsKey, type Goal, type Scope } from "./data";
+import { goalTreeKey, goalsKey, useGoals, type Goal, type Scope } from "./data";
 
 export function GoalEditor({
   goal,
   scope: initialScope,
   period: initialPeriod,
   mobile,
-  parents,
   onClose,
 }: {
   goal?: Goal;
@@ -25,7 +24,6 @@ export function GoalEditor({
   };
   scope: Scope;
   period?: string;
-  parents: Goal[];
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -38,13 +36,12 @@ export function GoalEditor({
   const [parentId, setParent] = useState(
     goal?.parentId ?? mobile?.parent?.id ?? "",
   );
-  const choices = mobile
-    ? parents.filter((p) =>
-        scope === "monthly"
-          ? p.scope === "long_term"
-          : p.scope === "monthly" && p.periodKey === when.slice(0, 7),
-      )
-    : parents;
+  const parents = useGoals(
+    scope === "daily" ? "monthly" : "long_term",
+    scope === "daily" ? when.slice(0, 7) : undefined,
+    scope !== "long_term" && !mobile?.parent,
+  );
+  const choices = mobile?.parent ? [mobile.parent] : (parents.data ?? []);
   const lockedMonth =
     mobile?.parent?.scope === "monthly" ? mobile.parent.periodKey : null;
   const client = useQueryClient();
@@ -74,9 +71,8 @@ export function GoalEditor({
     ["goals"],
     (saved) => {
       if (!saved?.id) return;
-      client.setQueryData<Goal[]>(
-        goalTreeKey,
-        (rows) => rows && upsertById(rows, saved),
+      client.setQueriesData<Goal[]>({ queryKey: goalTreeKey }, (rows) =>
+        rows?.map((row) => (row.id === saved.id ? saved : row)),
       );
       mobile?.onSaved(saved);
       client.setQueryData<Goal[]>(
@@ -234,16 +230,25 @@ export function GoalEditor({
           <select
             className={field}
             value={parentId}
-            disabled={!!mobile?.parent}
+            disabled={!!mobile?.parent || parents.isFetching}
             onChange={(e) => setParent(e.target.value)}
           >
-            <option value="">Không gắn mục tiêu cha</option>
+            <option value="">
+              {!mobile?.parent && parents.isFetching
+                ? "Đang tải…"
+                : "Không gắn mục tiêu cha"}
+            </option>
             {choices.map((p) => (
               <option value={p.id} key={p.id}>
                 {p.title}
               </option>
             ))}
           </select>
+          {!mobile?.parent && parents.isError && (
+            <button type="button" onClick={() => parents.refetch()}>
+              Thử tải lại mục tiêu cha
+            </button>
+          )}
         </label>
       )}
       <label>

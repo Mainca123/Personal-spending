@@ -163,6 +163,11 @@ beforeAll(async () => {
     })
   ).id;
 }, 120000);
+it.runIf(process.env.MEASURE_API === "1")("measures seeded API reads", async () => {
+  const { measure } = await import("./measure.js");
+  await measure(app);
+}, 120000);
+
 afterAll(async () => {
   if (app) {
     await app.close();
@@ -1280,6 +1285,43 @@ it("defaults to max, accepts budget type changes, and rejects invalid types", as
   });
 });
 
+it("keeps day, category, previous month and uncategorized totals consistent in local time", async () => {
+  const month = "2044-02";
+  const path = "/stats/overview?month=" + month;
+  const categoryId = (await data("GET", "/categories", undefined, other))[0].id;
+  const { pool } = await import("../src/config/db.js");
+  const { invalidate } = await import("../src/config/cache.js");
+  const user = (await data("GET", "/auth/me", undefined, other)).id;
+  await pool.query(`
+    INSERT INTO transactions(user_id,category_id,amount,direction,transaction_date,source,status)
+    VALUES ($1,$2,11,'out','2044-01-31 16:59:59Z','manual','confirmed'),
+           ($1,$2,23,'out','2044-01-31 17:00:00Z','manual','confirmed'),
+           ($1,NULL,31,'out','2044-02-29 16:59:59Z','manual','confirmed'),
+           ($1,$2,37,'out','2044-02-29 17:00:00Z','manual','confirmed'),
+           ($1,NULL,41,'in','2044-02-01 00:00:01Z','manual','confirmed'),
+           ($1,NULL,43,'out','2044-02-01 00:00:02Z','manual','pending')`, [user, categoryId]);
+  invalidate(user);
+  const stats = await data("GET", path, undefined, other);
+  expect(stats).toMatchObject({
+    totalSpent: 54, totalIncome: 41, previousMonthSpent: 11,
+    byCategory: [{ categoryId: null, total: 31 }, { categoryId, total: 23 }],
+  });
+  expect(stats.dailyTrend).toHaveLength(29);
+  expect(stats.dailyTrend[0]).toEqual({date: "2044-02-01", total: 23});
+  expect(stats.dailyTrend[1].total).toBe(0);
+  expect(stats.dailyTrend.at(-1)).toEqual({date: "2044-02-29", total: 31});
+  const recent = "/transactions?direction=out&month=" + month + "&limit=2";
+  const listed = (await call("GET", recent, undefined, other)).json();
+  expect(listed.meta.total).toBe(3);
+  const trace = vi.spyOn(pool,"query");
+  try {
+    const compact = (await call("GET", recent + "&includeTotal=false", undefined, other)).json();
+    expect(compact.data).toEqual(listed.data);
+    expect(compact.meta).toBeUndefined();
+    expect(trace).toHaveBeenCalledTimes(1);
+  } finally { trace.mockRestore(); }
+});
+
 it("requires a current positive review and evidence from the owner's linked goals", async () => {
   const { env } = await import("../src/config/env.js");
   const old = env.NINE_ROUTER_MODEL;
@@ -1315,6 +1357,13 @@ it("requires a current positive review and evidence from the owner's linked goal
       title: "Chạy 5 km",
     });
     const path = "/goals/" + parent.id;
+    const focus = (key: string) => data("GET", "/goals?focus=" + key);
+    const daily = await focus("2037-04-01");
+    expect(daily.map((row: any) => row.id)).toEqual(expect.arrayContaining([task.id,mid.id,parent.id]));
+    expect(await focus("2037-04-02")).not.toContainEqual(expect.objectContaining({id:task.id}));
+    expect(await focus("2037-04")).toContainEqual(expect.objectContaining({id:mid.id}));
+    expect((await focus(mid.id)).map((row: any) => row.id).sort()).toEqual([task.id,mid.id,parent.id].sort());
+    expect((await call("GET", "/goals?focus=" + mid.id, undefined, other)).statusCode).toBe(404);
     const finish = () => call("PATCH", path + "/toggle", { isCompleted: true });
     expect((await finish()).statusCode).toBe(409);
     expect((await call("POST", path + "/review", {}, other)).statusCode).toBe(
@@ -1335,7 +1384,11 @@ it("requires a current positive review and evidence from the owner's linked goal
     await data("PATCH", "/goals/" + task.id, { note: "Đã chạy được 5 km" });
     await data("POST", path + "/review", {});
     const list = await data("GET", "/goals?scope=long_term");
+    const details = await focus(parent.id);
+    expect(details).toHaveLength(2);
+    expect(details.find((g: any) => g.id === parent.id)).toEqual(list.find((g: any) => g.id === parent.id));
     expect(list.find((g: any) => g.id === parent.id)).toMatchObject({
+      milestones: {completed:0, total:1},
       steps: { done: 1, total: 2 },
       review: { ready: true },
     });

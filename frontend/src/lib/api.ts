@@ -1,5 +1,4 @@
 import { create } from "zustand";
-import { z } from "zod";
 import { env } from "./env";
 import type { User } from "./types";
 interface Session {
@@ -11,19 +10,18 @@ export interface Envelope<T> {
   meta?: { page: number; limit: number; total: number };
 }
 const hintKey = "gon_user_hint";
-const userHint = z.object({
-  id: z.string().min(1),
-  email: z.string(),
-  fullName: z.string(),
-  role: z.enum(["user", "admin"]),
-});
 
 function initialSession(): Session | null {
   try {
     const raw = localStorage.getItem(hintKey);
     if (raw === null) return null;
-    const user = userHint.parse(JSON.parse(raw));
-    return { accessToken: "", user };
+    const { id, email, fullName, role } = JSON.parse(raw);
+    if (
+      typeof id !== "string" || !id ||
+      typeof email !== "string" || typeof fullName !== "string" ||
+      (role !== "user" && role !== "admin")
+    ) return null;
+    return { accessToken: "", user: { id, email, fullName, role } };
   } catch {
     return null;
   }

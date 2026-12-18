@@ -42,6 +42,7 @@ export function transactionRoutes(app: FastifyInstance) {
         direction: direction.optional(),
         status: z.enum(["pending", "confirmed", "cancelled"]).optional(),
         search: z.string().max(500).optional(),
+        includeTotal: z.enum(["true", "false"]).default("true"),
         page: z.coerce.number().int().min(1).max(100000000).default(1),
         limit: z.coerce.number().int().min(1).max(100).default(20),
       })
@@ -57,7 +58,7 @@ export function transactionRoutes(app: FastifyInstance) {
       AND ${t.transactionDate} < ((${q.month + "-01"}::date + interval '1 month') AT TIME ZONE ${env.APP_TIMEZONE})`
         : undefined,
     );
-    const [rows, [{ total }]] = await Promise.all([
+    const [rows, counts] = await Promise.all([
       db
         .select()
         .from(t)
@@ -65,9 +66,15 @@ export function transactionRoutes(app: FastifyInstance) {
         .orderBy(desc(t.transactionDate), desc(t.id))
         .limit(q.limit)
         .offset((q.page - 1) * q.limit),
-      db.select({ total: count() }).from(t).where(where),
+      q.includeTotal === "false"
+        ? null
+        : db.select({ total: count() }).from(t).where(where),
     ]);
-    return { ...ok(rows), meta: { page: q.page, limit: q.limit, total } };
+    if (!counts) return ok(rows);
+    return {
+      ...ok(rows),
+      meta: { page: q.page, limit: q.limit, total: counts[0].total },
+    };
   });
   app.get(path + "/:id", async (req) =>
     ok(required((await db.select().from(t).where(owner(req)))[0])),

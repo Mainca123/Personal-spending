@@ -11,11 +11,11 @@ import {
 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "../../lib/api";
-import { useWrite } from "../../lib/data";
+import { useGoalSummary, useWrite } from "../../lib/data";
 import { type Goal, type Scope, useGoals } from "./data";
 import { GoalEditor } from "./GoalEditor";
 import { GoalReview } from "./GoalReview";
-import { GoalProgress, GoalStatus } from "./GoalStatus";
+import { GoalCounts, GoalStatus } from "./GoalStatus";
 import { dateKey, PeriodPicker } from "./period";
 
 const scopes: Scope[] = ["daily", "monthly", "long_term"];
@@ -29,15 +29,11 @@ const icons = { daily: CalendarDays, monthly: CalendarRange, long_term: Flag };
 function GoalColumn({
   scope,
   period,
-  parents,
-  childrenByMonth,
   picker,
 }: {
   picker: React.ReactNode;
   scope: Scope;
   period?: string;
-  parents: Goal[];
-  childrenByMonth: Goal[];
 }) {
   const query = useGoals(scope, period);
   const client = useQueryClient();
@@ -92,9 +88,6 @@ function GoalColumn({
           )}
           <ul className="divide-y divide-slate-200">
             {visible.map((g) => {
-              const children = childrenByMonth.filter(
-                (m) => m.parentId === g.id,
-              );
               return (
                 <li key={g.id} id={"goal-" + g.id} className="desk-goal">
                   <div className="min-w-0">
@@ -114,10 +107,10 @@ function GoalColumn({
                         {g.note}
                       </p>
                     )}
-                    {children.length > 0 && (
+                    {!!g.milestones?.total && (
                       <div className="rounded-lg bg-slate-50 p-2">
                         <p className="text-sm">Mục tiêu tháng trực thuộc</p>
-                        <GoalProgress rows={children} />
+                        <GoalCounts {...g.milestones} />
                       </div>
                     )}
                     {g.scope === "long_term" && !g.isCompleted && (
@@ -161,7 +154,6 @@ function GoalColumn({
           goal={editor === "new" ? undefined : editor}
           scope={scope}
           period={period}
-          parents={parents}
           onClose={() => setEditor(null)}
         />
       )}
@@ -176,13 +168,11 @@ function DesktopGoals() {
   const [tab, setTab] = useState<Scope>("daily");
   const [day, setDay] = useState(() => dateKey());
   const [month, setMonth] = useState(() => dateKey().slice(0, 7));
-  const parents = useGoals("long_term");
-  const monthly = useGoals("monthly");
-  const daily = useGoals("daily", day);
+  const summary = useGoalSummary(month, day);
   const byScope = {
-    daily: daily.data,
-    monthly: monthly.data?.filter((m) => m.periodKey === month),
-    long_term: parents.data,
+    daily: summary.data?.daily,
+    monthly: summary.data?.monthly,
+    long_term: summary.data?.longTerm,
   };
   const period = tab === "daily" ? day : tab === "monthly" ? month : undefined;
   return (
@@ -197,7 +187,7 @@ function DesktopGoals() {
                 <Icon size={18} />
                 {names[s]}
               </strong>
-              {byScope[s] && <GoalProgress rows={byScope[s]} />}
+              {byScope[s] && <GoalCounts {...byScope[s]} />}
             </button>
           );
         })}
@@ -216,18 +206,10 @@ function DesktopGoals() {
               <h2>Mục tiêu dài hạn</h2>
             )
           }
-          parents={
-            tab === "daily"
-              ? (monthly.data ?? []).filter(
-                  (m) => m.periodKey === day.slice(0, 7),
-                )
-              : (parents.data ?? [])
-          }
-          childrenByMonth={tab === "long_term" ? (monthly.data ?? []) : []}
         />
-        {monthly.isError && (
-          <button onClick={() => monthly.refetch()}>
-            Thử tải lại tiến độ mục tiêu tháng
+        {summary.isError && (
+          <button onClick={() => summary.refetch()}>
+            Thử tải lại tiến độ mục tiêu
           </button>
         )}
       </section>

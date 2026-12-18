@@ -1,9 +1,9 @@
 import type { FastifyInstance } from "fastify";
-import { and, eq, sql, count } from "drizzle-orm";
+import { and, eq, or, sql, count } from "drizzle-orm";
 import { z } from "zod";
 import { db, type Tx } from "../../config/db.js";
 import { goals as g } from "../../db/schema.js";
-import { loadGoals, withReviews } from "../advice/goals.js";
+import { loadGoals, longTermGoals, withReviews } from "../advice/goals.js";
 import {
   ok,
   deleted,
@@ -60,22 +60,64 @@ async function parent(
     ).parent;
   }
 }
+// The day/month list needs parent captions and at most two active plans
+// to decide whether the shortcut opens one plan or the plans tab.
+async function focusedGoals(user: string, focus: string) {
+  const period = focus.length <= 10;
+  const kind = focus.length === 7 ? "monthly" : "daily";
+  const match = period
+    ? sql`${g.id} IN (
+    WITH visible AS (
+      SELECT id, parent_id FROM goals
+      WHERE user_id=${user} AND scope=${kind} AND period_key=${focus}
+    )
+    SELECT id FROM visible
+    UNION ALL SELECT parent_id FROM visible WHERE parent_id IS NOT NULL
+    UNION ALL (SELECT id FROM goals WHERE user_id=${user}
+      AND scope='long_term' AND NOT is_completed LIMIT 2)
+  )`
+    : or(
+        eq(g.id, focus),
+        eq(g.parentId, focus),
+        sql`${g.id} = (SELECT parent_id FROM goals WHERE user_id=${user} AND id=${focus})`,
+      );
+  const rows = await db
+    .select()
+    .from(g)
+    .where(and(eq(g.userId, user), match))
+    .orderBy(g.sortOrder, g.priority, g.createdAt, g.id);
+  if (!period) {
+    const selected = required(rows.find((row) => row.id === focus));
+    if (selected.scope === "long_term") {
+      const branch = await loadGoals(user, db, focus);
+      const root = (await withReviews(user, branch, db, true)).find(
+        (row) => row.id === focus,
+      );
+      return rows.map((row) => (row.id === focus ? required(root) : row));
+    }
+  }
+  return rows;
+}
 export function goalRoutes(app: FastifyInstance) {
   app.get("/goals", async (req) => {
     const q = z
-      .strictObject({
-        scope: scope.optional(),
-        periodKey: fields.periodKey.optional(),
-      })
+      .union([
+        z.strictObject({
+          focus: z.union([day, month, z.uuid().toLowerCase()]),
+        }),
+        z.strictObject({
+          scope: scope.optional(),
+          periodKey: fields.periodKey.optional(),
+        }),
+      ])
       .parse(req.query);
-    if (!q.scope || q.scope === "long_term") {
+    if ("focus" in q) return ok(await focusedGoals(uid(req), q.focus));
+    if (q.scope === "long_term")
+      return ok(q.periodKey ? [] : await longTermGoals(uid(req)));
+    if (!q.scope) {
       const all = await withReviews(uid(req), await loadGoals(uid(req)));
       return ok(
-        all.filter(
-          (row) =>
-            (!q.scope || row.scope === q.scope) &&
-            (!q.periodKey || row.periodKey === q.periodKey),
-        ),
+        all.filter((row) => !q.periodKey || row.periodKey === q.periodKey),
       );
     }
     return ok(
@@ -154,7 +196,11 @@ export function goalRoutes(app: FastifyInstance) {
         q.periodKey === undefined ? current.periodKey : q.periodKey,
       );
       await parent(tx, uid(req), q.parentId, id);
-      if (Object.entries(q).every(([key, value]) => current[key as keyof typeof current] === value))
+      if (
+        Object.entries(q).every(
+          ([key, value]) => current[key as keyof typeof current] === value,
+        )
+      )
         return ok(current);
       return ok(
         (
@@ -178,11 +224,8 @@ export function goalRoutes(app: FastifyInstance) {
       const where = and(eq(g.userId, user), eq(g.id, id));
       const current = required((await tx.select().from(g).where(where))[0]);
       if (isCompleted === current.isCompleted) return ok(current);
-      if (
-        isCompleted &&
-        current.scope === "long_term"
-      ) {
-        const all = await withReviews(user, await loadGoals(user, tx), tx);
+      if (isCompleted && current.scope === "long_term") {
+        const all = await withReviews(user, await loadGoals(user, tx, id), tx);
         if (!all.find((row) => row.id === id)?.review?.ready)
           throw new ApiError(
             409,

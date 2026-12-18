@@ -315,6 +315,7 @@ export const goals = pgTable(
     check("goals_scope_check", sql`scope IN ('long_term', 'monthly', 'daily')`),
     check("goals_priority_check", sql`priority BETWEEN 1 AND 3`),
     index("idx_goals_user_scope_period").on(t.userId, t.scope, t.periodKey),
+    index("idx_goals_parent_user").on(t.parentId, t.userId).where(sql`${t.parentId} is not null`),
   ],
 );
 

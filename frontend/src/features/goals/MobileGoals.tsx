@@ -195,7 +195,6 @@ function GoalDetail({
 
 type Editor = { goal?: Goal; parent?: Goal };
 export default function MobileGoals() {
-  const query = useGoals();
   const client = useQueryClient();
   const [scope, setScope] = useState<Scope>("daily");
   const [day, setDay] = useState(() => dateKey());
@@ -203,6 +202,11 @@ export default function MobileGoals() {
   const [picker, setPicker] = useState(false);
   const [path, setPath] = useState<string[]>([]);
   const [editor, setEditor] = useState<Editor>();
+  const period =
+    scope === "daily" ? day : scope === "monthly" ? month : undefined;
+  const query = useGoals(scope === "long_term" ? scope : undefined, period);
+  const selected = path.at(-1);
+  const detail = useGoals(undefined, selected, !!selected);
   const open = (id: string) =>
     setPath((p) =>
       p.includes(id) ? p.slice(0, p.indexOf(id) + 1) : [...p, id],
@@ -216,16 +220,15 @@ export default function MobileGoals() {
     },
     ["goals"],
     (_, id) => {
-      client.setQueryData<Goal[]>(goalTreeKey, (rows) =>
+      client.setQueriesData<Goal[]>({ queryKey: goalTreeKey }, (rows) =>
         rows?.filter((g) => g.id !== id),
       );
     },
   );
   const rows = query.data ?? [];
   const lookup = new Map(rows.map((g) => [g.id, g]));
-  const current = lookup.get(path[path.length - 1]);
-  const period =
-    scope === "daily" ? day : scope === "monthly" ? month : undefined;
+  const related = detail.data ?? [];
+  const current = related.find((g) => g.id === selected);
   const list = rows.filter(
     (g) => g.scope === scope && (!period || g.periodKey === period),
   );
@@ -383,17 +386,28 @@ export default function MobileGoals() {
           Thêm mục tiêu
         </button>
       </div>
+      {selected && !current && !editor && (
+        <FocusScreen title="Chi tiết mục tiêu" close={close} busy={false}>
+          {detail.isPending ? (
+            <p>Đang tải…</p>
+          ) : (
+            <button className="btn" onClick={() => detail.refetch()}>
+              Thử tải lại mục tiêu
+            </button>
+          )}
+        </FocusScreen>
+      )}
       {current && !editor && (
         <GoalDetail
           key={current.id}
           goal={current}
-          parent={lookup.get(current.parentId ?? "")}
-          childrenList={rows
+          parent={related.find((g) => g.id === current.parentId)}
+          childrenList={related
             .filter((g) => g.parentId === current.id)
             .sort((a, b) =>
               (a.periodKey ?? "").localeCompare(b.periodKey ?? ""),
             )}
-          refreshing={query.isFetching || query.isError}
+          refreshing={detail.isFetching || detail.isError}
           open={open}
           close={close}
           edit={() => {
@@ -407,7 +421,6 @@ export default function MobileGoals() {
         <GoalEditor
           scope={editScope}
           period={editScope === "long_term" ? undefined : editPeriod}
-          parents={rows}
           goal={editing}
           onClose={() => setEditor(undefined)}
           mobile={{

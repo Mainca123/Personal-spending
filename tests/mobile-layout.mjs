@@ -66,6 +66,7 @@ try {
       scope: "long_term",
       periodKey: null,
       title: "Chạy liên tục 5 km",
+        milestones: { total: 3, completed: 2 },
       steps: { done: 3, total: 5 },
     },
     {
@@ -201,6 +202,8 @@ try {
       });
     }
     const scope = url.searchParams.get("scope");
+    const focus = url.searchParams.get("focus");
+    const period = url.searchParams.get("periodKey");
     const req = r.request(),
       method = req.method(),
       body = req.postDataJSON();
@@ -296,9 +299,22 @@ try {
           },
         ],
         "banks/catalog": [],
-        "goals/summary": { daily: { total: 3, completed: 1 } },
+        "goals/summary": {
+          daily: { total: 3, completed: 1 },
+          monthly: { total: 1, completed: 0 },
+          longTerm: { total: 1, completed: 0 },
+        },
         goals: goals
-          .filter((g) => !scope || g.scope === scope)
+          .filter((g) => {
+            if (key !== "goals") return false;
+            if (scope) return g.scope === scope && (!period || period === g.periodKey);
+            if (!focus) throw Error("Unexpected full history request");
+            if (/^\d{4}-/.test(focus))
+              return g.periodKey === focus || g.scope === "long_term" ||
+                goals.some(item => item.periodKey === focus && item.parentId === g.id);
+            return g.id === focus || g.parentId === focus ||
+              goals.some(item => item.id === focus && item.parentId === g.id);
+          })
           .map((g) =>
             g.id === "g" && approved
               ? {
@@ -839,6 +855,7 @@ try {
     name: "Đổi trạng thái Chạy liên tục 5 km",
   });
   await complete.waitFor();
+  await page.locator(".desk-goal").getByText("Hoàn thành 2/3 mục tiêu · 67%").waitFor();
   if (!(await complete.isDisabled())) throw Error("Long term goal gate");
   await page.goto("http://127.0.0.1:5188/reflections");
   const goodEntry = page.getByLabel("Việc tốt đã làm");

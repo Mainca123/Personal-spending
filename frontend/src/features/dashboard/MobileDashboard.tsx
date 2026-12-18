@@ -105,7 +105,7 @@ export default function MobileDashboard() {
   const month = usePeriod((s) => s.month);
   const stats = useData<Overview>("/stats/overview?month=" + month);
   const recent = useData<Transaction[]>(
-    "/transactions?month=" + month + "&direction=out&limit=2",
+    "/transactions?month=" + month + "&direction=out&limit=2&includeTotal=false",
   );
   const cats = useData<Category[]>("/categories");
   const goals = useGoalSummary(month);

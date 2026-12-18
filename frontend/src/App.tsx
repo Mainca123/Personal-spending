@@ -1,12 +1,12 @@
-import { lazy, useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { useDeviceType } from "./hooks/useDeviceType";
 import { Routes, Route, Navigate } from "react-router-dom";
 import { refresh, useAuth } from "./lib/api";
 import { client } from "./lib/data";
 import { Toast } from "./components/ui";
 import AppShell from "./components/layout/AppShell";
-import AuthPage from "./features/auth/AuthPage";
-import AdminPage from "./features/admin/AdminPage";
+const AuthPage = lazy(() => import("./features/auth/AuthPage"));
+const AdminPage = lazy(() => import("./features/admin/AdminPage"));
 const SettingsPage = lazy(() => import("./features/auth/SettingsPage"));
 const Dashboard = lazy(() => import("./features/dashboard/DashboardPage"));
 const Expenses = lazy(() => import("./features/expenses/ExpensesPage"));
@@ -67,7 +67,9 @@ useAuth.subscribe((next, prev) => {
 export default function App() {
   return (
     <>
-      <ProtectedRoute />
+      <Suspense fallback={<p role="status">Đang tải…</p>}>
+        <ProtectedRoute />
+      </Suspense>
       <Toast />
     </>
   );
