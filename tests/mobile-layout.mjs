@@ -370,7 +370,42 @@ try {
         path: "../tests/.qa-tools/" + w + name + ".png",
       });
   };
-  for (const width of [320, 360, 390, 430]) {
+  const trigger = page.locator(".tw-trigger");
+  const wheels = page.locator(".tw-wheel");
+  const checkClock = async (expected) => {
+    await page.waitForTimeout(250);
+    const state = await page.locator(".tw-stage").evaluate((stage) => {
+      const center = (node) => {
+        const box = node.getBoundingClientRect();
+        return box.y + box.height / 2;
+      };
+      const band = center(stage.querySelector(".tw-highlight"));
+      const selected = [...stage.querySelectorAll('[aria-selected="true"]')];
+      return {
+        time: selected.map((el) => el.textContent).join(":"),
+        offsets: [...selected, stage.querySelector(".tw-colon")].map(
+          (el) => center(el) - band,
+        ),
+      };
+    });
+    if (
+      state.time !== expected ||
+      state.offsets.some((v) => Math.abs(v) > 1) ||
+      (await trigger.innerText()).replace(/\s/g, "") !== expected
+    )
+      throw Error(
+        "Clock expected " + expected + ", got " + JSON.stringify(state),
+      );
+  };
+  const rollTo = async (value) => {
+    await wheels.evaluateAll((cols, parts) => {
+      cols.forEach((col, i) => {
+        col.scrollTop = col.querySelector(".tw-item").offsetHeight * parts[i];
+      });
+    }, value.split(":").map(Number));
+    await checkClock(value);
+  };
+  for (const width of [320, 360, 390, 414, 430]) {
     const height = width === 360 ? 640 : 760;
     await page.setViewportSize({ width, height });
     for (const name of [
@@ -386,6 +421,7 @@ try {
     ]) {
       approved = false;
       resetData();
+      if (width === 414 && !["expenses", "settings"].includes(name)) continue;
       await page.goto("http://127.0.0.1:5188/" + name);
       await page
         .locator(".pocket-header h1")
@@ -418,6 +454,12 @@ try {
         )
           throw Error("Expense date or save button covered");
         await report("expense-date", width);
+        const original = (await trigger.innerText()).replace(/\s/g, "");
+        await trigger.click();
+        await checkClock(original);
+        await rollTo("19:48");
+        await report("expense-clock", width);
+        await page.locator(".tw-done").click();
         const submit = page.waitForRequest(
           (r) => r.method() === "POST" && r.url().endsWith("/transactions"),
         );
@@ -426,7 +468,9 @@ try {
         if (
           payload.amount !== 50000 ||
           payload.categoryId !== "0" ||
-          payload.direction !== "out"
+          payload.direction !== "out" ||
+          new Date(payload.transactionDate).getHours() !== 19 ||
+          new Date(payload.transactionDate).getMinutes() !== 48
         )
           throw Error("Wrong expense data");
       }
@@ -518,6 +562,22 @@ try {
         await page.getByText("Nhắc việc qua email").click();
         await page.getByLabel("Nhắc tôi mỗi ngày").check();
         await page.getByLabel("Chọn giờ 24h").first().click();
+        await checkClock("20:00");
+        await rollTo("00:00");
+        await rollTo("23:59");
+        await rollTo("18:47");
+        await wheels
+          .nth(0)
+          .getByRole("option", { name: "19", exact: true })
+          .tap();
+        await wheels
+          .nth(1)
+          .getByRole("option", { name: "48", exact: true })
+          .tap();
+        await checkClock("19:48");
+        await page.locator(".tw-done").click();
+        await trigger.click();
+        await checkClock("19:48");
         await page.getByText("Xong", { exact: true }).scrollIntoViewIfNeeded();
         await report("clock", width);
         await page.getByText("Xong", { exact: true }).click();
@@ -527,8 +587,9 @@ try {
           (r) => r.method() === "PATCH" && r.url().endsWith("/reminders"),
         );
         await page.getByText("Lưu lịch nhắc").click();
-        if (!(await request).postDataJSON().enabled)
-          throw Error("Reminder opt-in failed");
+        const saved = (await request).postDataJSON();
+        if (!saved.enabled || saved.time !== "19:48")
+          throw Error("Reminder time did not match selection");
       }
       if (name === "budgets") {
         await page.getByText("Biểu đồ chi tiêu", { exact: true }).click();

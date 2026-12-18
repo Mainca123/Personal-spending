@@ -1489,14 +1489,15 @@ article.tx.tx-cancelled {
   align-items: center;
   justify-content: center;
   gap: 14px;
-  padding-top: 18px;
+  margin-top: 32px;
 }
 .tw-highlight {
   position: absolute;
   left: 8px;
   right: 8px;
-  top: calc(18px + 72px);
-  height: 36px;
+  top: 50%;
+  transform: translateY(-50%);
+  height: var(--tw-step);
   border-radius: 10px;
   background: rgba(18, 61, 55, 0.08);
   border: 1px solid rgba(18, 61, 55, 0.14);
@@ -1511,7 +1512,7 @@ article.tx.tx-cancelled {
 }
 .tw-col-label {
   position: absolute;
-  top: -18px;
+  bottom: 100%;
   font-size: 0.72rem;
   font-weight: 600;
   color: var(--quiet);
@@ -1519,12 +1520,14 @@ article.tx.tx-cancelled {
 }
 .tw-wheel {
   width: 100%;
-  height: 180px;
+  height: calc(5 * var(--tw-step));
   overflow-y: auto;
   scroll-snap-type: y mandatory;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
-  padding: 72px 0;
+  padding: 0;
+  overflow-anchor: none;
+  touch-action: pan-y pinch-zoom;
   scrollbar-width: none;
   cursor: grab;
   user-select: none;
@@ -1547,6 +1550,12 @@ article.tx.tx-cancelled {
     transparent 100%
   );
 }
+.tw-wheel::before,
+.tw-wheel::after {
+  content: "";
+  display: block;
+  height: calc(2 * var(--tw-step));
+}
 .tw-wheel::-webkit-scrollbar {
   display: none;
 }
@@ -1559,21 +1568,21 @@ article.tx.tx-cancelled {
   align-items: center;
   justify-content: center;
   width: 100%;
-  height: 36px;
+  height: var(--tw-step);
+  line-height: 1;
   padding: 0;
   border: 0;
   background: transparent;
   scroll-snap-align: center;
   font-variant-numeric: tabular-nums;
   color: #182f2c;
-  transition: transform 0.12s ease, opacity 0.12s ease, color 0.12s ease;
+  transition: opacity 0.12s ease, color 0.12s ease;
 }
 .tw-item.is-active {
   font-size: 1.2rem;
   font-weight: 700;
   color: var(--ink);
   opacity: 1;
-  transform: scale(1.06);
 }
 .tw-item.is-near {
   font-size: 0.98rem;
@@ -1590,6 +1599,5 @@ article.tx.tx-cancelled {
   font-weight: 700;
   color: var(--ink);
   line-height: 1;
-  margin-top: -2px;
   user-select: none;
 }

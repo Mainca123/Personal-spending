@@ -514,10 +514,11 @@
   .mobile .content :is(.pocket-row, .pocket-advice, .btn):active {
     opacity: 0.8;
   }
-  .mobile .content :is(input, select, textarea, button, a) {
+  /* Wheel options snap inside their own scroller, not above the page dock. */
+  .mobile .content :is(input, select, textarea, button, a):not(.tw-item) {
     scroll-margin-block: 16px calc(var(--nav-height) + 18px);
   }
-  .mobile .content.with-actions :is(input, select, textarea, button, a) {
+  .mobile .content.with-actions :is(input, select, textarea, button, a):not(.tw-item) {
     scroll-margin-bottom: calc(var(--nav-height) + var(--action-height) + 12px);
   }
 }

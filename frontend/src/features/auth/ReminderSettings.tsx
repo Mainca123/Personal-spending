@@ -89,6 +89,7 @@ function ScheduleForm({ settings: s }: { settings: Schedule }) {
                 )
               </span>
               <TimeWheelPicker
+                timeZone={s.timezone}
                 hour={time.slice(0, 2)}
                 minute={time.slice(3)}
                 onChange={(hour, minute) => setTime(hour + ":" + minute)}
