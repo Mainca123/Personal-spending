@@ -1,0 +1,98 @@
+.qr-recipient {
+  display: grid;
+  gap: 9px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--edge);
+}
+.qr-heading,
+.qr-destination,
+.qr-value,
+.qr-recipient button,
+.qr-options button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.qr-heading,
+.qr-value {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.qr-recipient button {
+  justify-content: center;
+  color: #06634f;
+  font-weight: 620;
+  min-width: 44px;
+  min-height: 44px;
+}
+.qr-heading {
+  margin-block: -8px -4px;
+}
+.qr-destination {
+  gap: 12px;
+}
+.qr-destination div,
+.qr-options span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.qr-destination strong {
+  font-size: 16px;
+}
+.qr-destination span {
+  display: block;
+  font-variant-numeric: tabular-nums;
+}
+.qr-destination button {
+  border-radius: 14px;
+  background: #eef6f2;
+}
+.qr-payment fieldset {
+  grid-template-columns: minmax(0, 1fr);
+}
+.qr-payment b {
+  color: #b23a32;
+}
+.qr-value {
+  background: #edf6f1;
+  border-radius: 12px;
+  padding: 12px;
+  color: #10483e;
+}
+.qr-value small {
+  width: 100%;
+}
+.qr-sources {
+  display: grid;
+  gap: 7px;
+}
+.qr-options {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 136px), 1fr));
+}
+.qr-options button {
+  border: 1px solid #cddbd4;
+  border-radius: 14px;
+  padding: 9px;
+  min-height: 56px;
+  text-align: left;
+  line-height: 1.25;
+  font-size: 13px;
+  font-weight: 650;
+  gap: 6px;
+}
+.qr-options button[aria-pressed="true"] {
+  background: #ecf8f2;
+  color: #075844;
+  border-color: currentColor;
+  box-shadow: inset 0 0 0 0.5px currentColor;
+}
+.qr-options button:only-child {
+  cursor: default;
+}
+.qr-payment .btn {
+  gap: 6px;
+  font-weight: 650;
+}

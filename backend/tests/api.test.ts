@@ -401,13 +401,22 @@ it("confirms QR once on concurrent webhook deliveries and invalidates cached mon
   await data("POST", "/budgets", { ...budget, categoryId: category });
   const q = {
     bankAccountId: account,
+    description: "  Bữa sáng  ",
     categoryId: category,
     qrType: "static",
     modifiable: true,
     recipientBankBin: "970436",
     recipientAccount: "99999",
   };
+  for (const change of [
+    { description: "   " }, { description: undefined }, { amount: 0 },
+    { qrType: "dynamic" }, { modifiable: false }, { originalDescription: "ORDER 123" },
+  ]) {
+    expect((await call("POST", "/transactions/qr-init", { ...q, ...change })).statusCode).toBe(400);
+  }
   const qr = await data("POST", "/transactions/qr-init", q);
+  expect(qr.transaction.description).toBe("Bữa sáng");
+  expect(qr.finalDescription).toBe(qr.trackingCode);
   expect(qr.trackingCode).toMatch(/^SEVQR CT[A-F0-9]{8}$/);
   expect((await data("GET", "/stats/overview?month=" + month)).totalSpent).toBe(
     0,
@@ -437,7 +446,7 @@ it("confirms QR once on concurrent webhook deliveries and invalidates cached mon
   for (const r of await Promise.all([hook(key), hook(key)]))
     expect(r.json()).toEqual({ success: true });
   expect(await data("GET", "/transactions/" + qr.transaction.id)).toMatchObject(
-    { status: "confirmed", amount: 80000, sepayTxId: 92705 },
+    { status: "confirmed", amount: 80000, sepayTxId: 92705, description: "Bữa sáng", sepayReference: "FT0001" },
   );
   const stats = await data("GET", "/stats/overview?month=" + month);
   expect(stats).toMatchObject({
@@ -447,7 +456,7 @@ it("confirms QR once on concurrent webhook deliveries and invalidates cached mon
   });
   expect(stats.dailyTrend[0]).toEqual({ date: "2026-02-01", total: 80000 });
   expect(stats.byCategory[0].percent).toBe(100);
-  const fallback = { ...event, accountNumber: "12345", id: 92706, content: "khác" };
+  const fallback = { ...event, accountNumber: "12345", id: 92706, content: "khác", referenceCode: "FT0002" };
   await Promise.all([hook(key, fallback), hook(key, fallback)]);
   const page = await call(
     "GET",
@@ -462,6 +471,8 @@ it("confirms QR once on concurrent webhook deliveries and invalidates cached mon
       ...q,
       qrType,
       originalDescription: "ORDER 123",
+      amount: 10,
+      description: "Bữa trưa " + qrType,
     });
     expect(manual).toMatchObject({
       finalDescription: "ORDER 123",
@@ -476,10 +487,35 @@ it("confirms QR once on concurrent webhook deliveries and invalidates cached mon
           "/transactions/" +
             manual.transaction.id +
             (confirm ? "/confirm" : "/cancel"),
-          confirm ? { amount: 10 } : undefined,
+          confirm ? { amount: 10, referenceCode: " REF-TEST-01 " } : undefined,
         )
       ).status,
     ).toBe(confirm ? "confirmed" : "cancelled");
+  }
+  const ledger = await call("GET", "/transactions?search=" + encodeURIComponent("Bữa trưa"));
+  expect(ledger.json().meta.total).toBe(1);
+  expect(ledger.json().data[0]).toMatchObject({ description: "Bữa trưa static", sepayReference: "REF-TEST-01" });
+  expect(await data("GET", "/transactions?search=FT0001")).toHaveLength(1);
+  for (const [i, order] of ["bank-first", "user-first", "late-tracking"].entries()) {
+    const tracked = order === "late-tracking";
+    const init = await data("POST", "/transactions/qr-init", {
+      ...q, description: order, modifiable: tracked,
+      ...(tracked ? {} : { amount: 1234, originalDescription: "ORDER-ID" }),
+    });
+    const payment = {
+      ...event, id: 93100 + i, accountNumber: "12345", transferAmount: 1234,
+      content: init.finalDescription, referenceCode: "REF-" + order,
+    };
+    if (i === 0) await hook(key, payment);
+    await data("PATCH", "/transactions/" + init.transaction.id + "/confirm", {
+      amount: 1234, referenceCode: tracked ? undefined : payment.referenceCode,
+    });
+    await hook(key, payment);
+    const results = await data("GET", "/transactions?search=" + payment.referenceCode);
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({
+      id: init.transaction.id, sepayTxId: payment.id, description: order, status: "confirmed",
+    });
   }
 });
 it("enforces concurrent daily caps and recalculates bonuses after deletions", async () => {
@@ -967,6 +1003,7 @@ it("links a bank by code alone and prevents duplicate empty accounts per user an
   expect(
     await data("POST", "/transactions/qr-init", {
       bankAccountId: linked.id,
+      description: "Chi cá nhân",
       categoryId: category,
       qrType: "static",
       modifiable: true,

@@ -88,10 +88,14 @@ export interface BudgetStatus {
 | `POST` | `/transactions` | `{ amount, categoryId, bankAccountId?, direction?, description, transactionDate? }` | `Transaction` (tạo thủ công, `status='confirmed'`) |
 | `PATCH` | `/transactions/:id` | `{ amount?, categoryId?, bankAccountId?, description?, transactionDate? }` | `Transaction` |
 | `DELETE` | `/transactions/:id` | *(Auth)* | `{ deleted: true }` |
-| `POST` | `/transactions/qr-init` | `{ bankAccountId, categoryId, qrType: 'static' \| 'dynamic', modifiable: boolean, amount?, originalDescription?, recipientBankBin, recipientAccount, recipientName? }` | `{ transaction: Transaction, finalDescription: string, trackingCode: string \| null, willAutoConfirmBySePay: boolean }` |
+| `POST` | `/transactions/qr-init` | `{ bankAccountId, categoryId, description, qrType: 'static' \| 'dynamic', modifiable: boolean, amount?, originalDescription?, recipientBankBin, recipientAccount, recipientName? }` | `{ transaction: Transaction, finalDescription: string, trackingCode: string \| null, willAutoConfirmBySePay: boolean }` |
 | `GET` | `/transactions/:id` | *(dùng polling trạng thái pending sau khi quay lại từ app ngân hàng)* | `Transaction` |
-| `PATCH` | `/transactions/:id/confirm` | `{ amount, categoryId?, description? }` | `Transaction` (`status='confirmed'`) |
+| `PATCH` | `/transactions/:id/confirm` | `{ amount, categoryId?, description?, referenceCode? }` | `Transaction` (`status='confirmed'`) |
 | `PATCH` | `/transactions/:id/cancel` | *(hủy giao dịch pending nếu user không chuyển tiền)* | `Transaction` (`status='cancelled'`) |
+
+Ghi chú riêng `description` bắt buộc khi tạo khoản chi QR (1–500 ký tự sau khi bỏ khoảng trắng hai đầu). Chỉ `finalDescription` dùng để chuyển khoản. Sổ chi hiển thị `sepayReference` sau ghi chú khi có mã ngân hàng, cho phép tìm theo cả hai trường và loại giao dịch hủy trước khi phân trang nếu không chỉ định trạng thái.
+
+Nếu nhập mã biên lai thủ công, hệ thống chỉ ghép với một giao dịch duy nhất trùng người dùng, tài khoản, số tiền và mã tham chiếu trong 72 giờ. Không suy đoán mã từ số tiền.
 
 ### 2.6. SePay Webhook (`/api/webhooks/sepay`)
 - **Method:** `POST /api/webhooks/sepay`
@@ -211,5 +215,6 @@ Mã VietQR tuân thủ chuẩn EMVCo (Tag 2 ký tự + Length 2 ký tự + Value
   - sub-tag `08` (Purpose of Transaction): **Nội dung chuyển khoản gốc**.
 - **Quy tắc xác định `modifiable` (có sửa thêm `SEVQR` được không):**
   - `modifiable = (tag01 !== '12') && (!originalDescription || originalDescription.trim() === '')`
-  - Nếu `modifiable === false`: **Bắt buộc giữ nguyên nội dung gốc**, hiển thị cảnh báo cho người dùng biết đây là QR động / QR có sẵn nội dung thanh toán.
+  - Nếu `modifiable === false`, giữ nguyên nội dung gốc và gửi số tiền dương. Dùng số tiền có sẵn trong mã hoặc cho nhập tại Gọn.
+  - Nếu `modifiable === true`, nhập số tiền trong ứng dụng ngân hàng, bỏ qua tham số `am` trong deeplink.
   - Nếu `modifiable === true` và ngân hàng user chọn có `sepayEnabled === true`: tự động gắn `trackingCode` (vd `SEVQR CTxxxx`).

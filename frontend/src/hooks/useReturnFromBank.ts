@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { apiClient, ApiError } from "../lib/api";
 import { env } from "../lib/env";
-import { refreshResources } from "../lib/data";
+import { refreshResources, usePeriod } from "../lib/data";
+import { dateKey } from "../lib/format";
 import { notify } from "../components/ui";
 import type { Transaction } from "../lib/types";
 export const pendingKey = (user: string) => "pendingTxId:" + user;
@@ -16,14 +18,21 @@ export function checkPending() {
   window.dispatchEvent(new Event("check-payment"));
 }
 export function useReturnFromBank(user: string) {
+  const navigate = useNavigate();
   const [transaction, setTransaction] = useState<Transaction | null>(null);
   const [error, setError] = useState("");
   const key = pendingKey(user);
-  function finish(id: string) {
+  function finish(tx: Transaction) {
     const raw = localStorage.getItem(key);
-    if (raw && JSON.parse(raw).id === id) localStorage.removeItem(key);
+    if (raw && JSON.parse(raw).id === tx.id) localStorage.removeItem(key);
     setTransaction(null);
     setError("");
+    if (window.location.pathname === "/qr") {
+      if (tx.status === "confirmed") {
+        usePeriod.setState({ month: dateKey(new Date(tx.transactionDate)).slice(0, 7) });
+      }
+      navigate("/expenses", { replace: true });
+    }
   }
   useEffect(() => {
     let active = true,
@@ -48,14 +57,12 @@ export function useReturnFromBank(user: string) {
           );
           if (!current()) return;
           if (tx.status !== "pending") {
-            finish(tx.id);
+            finish(tx);
             void refreshResources();
             notify(
               tx.status === "cancelled"
                 ? "Giao dịch đã hủy."
-                : pending.auto
-                  ? "Giao dịch đã được SePay tự động ghi nhận!"
-                  : "Đã ghi nhận giao dịch.",
+                : "Đã ghi nhận khoản chi.",
             );
             return;
           }

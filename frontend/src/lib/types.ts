@@ -60,6 +60,7 @@ export interface Transaction {
   recipientAccount?: string;
   source: string;
   trackingCode?: string | null;
+  sepayReference?: string | null;
 }
 export interface Overview {
   totalSpent: number;

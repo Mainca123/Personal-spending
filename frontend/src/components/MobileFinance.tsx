@@ -7,6 +7,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { CategoryMark } from "./CategoryMark";
+import { BankReference } from "./BankReference";
 import { usePeriod } from "../lib/data";
 import { dateKey, dateTime, money } from "../lib/format";
 import type { Budget, Category, Transaction } from "../lib/types";
@@ -88,6 +89,7 @@ export function MobileTransactions({
   const user = useAuth((s) => s.session!.user.id);
   const groups = new Map<string, Transaction[]>();
   for (const t of rows) {
+    if (t.status === "cancelled") continue;
     const day = compact ? "recent" : dateKey(new Date(t.transactionDate));
     if (!groups.has(day)) groups.set(day, []);
     groups.get(day)!.push(t);
@@ -117,35 +119,29 @@ export function MobileTransactions({
                   : t.source === "manual"
                     ? "Sửa"
                     : "Chi tiết";
-              const name = t.description || c?.name || "Khoản chi";
+              const name = (t.description !== t.trackingCode && t.description) || t.recipientName || c?.name || "Khoản chi";
               return (
                 <button
                   type="button"
                   key={t.id}
                   className="pocket-row"
                   onClick={() => open(t)}
-                  aria-label={action + " · " + name + " · " + money(t.amount)}
+                  aria-label={[action, name, t.sepayReference, money(t.amount)].filter(Boolean).join(" · ")}
                 >
                   <CategoryMark category={c} />
                   <span className="pocket-copy">
                     <strong>{name}</strong>
+                    {!compact && <BankReference tx={t} />}
                     <small>
                       {c?.name || "Khác"} · {when}
                     </small>
-                    {t.status !== "confirmed" && (
+                    {t.status === "pending" && (
                       <small className="pocket-status">
-                        {t.status === "pending"
-                          ? "Chờ xác nhận · Kiểm tra"
-                          : "Đã hủy"}
+                        Chờ xác nhận · Kiểm tra
                       </small>
                     )}
                   </span>
-                  <strong
-                    className={
-                      "pocket-price" +
-                      (t.status === "cancelled" ? " line-through" : "")
-                    }
-                  >
+                  <strong className="pocket-price">
                     {money(t.amount)}
                   </strong>
                   <ChevronRight size={16} />
@@ -165,12 +161,14 @@ export function MobileTransactions({
           >
             <div className="pocket-copy">
               <h2>{money(selected.amount)}</h2>
-              <p>{selected.description || "Chuyển khoản"}</p>
+              <p>{(selected.description !== selected.trackingCode && selected.description) || "Chuyển khoản"}</p>
+              <BankReference tx={selected} />
               <small>
                 {dateTime(selected.transactionDate)} ·{" "}
-                {selected.status === "cancelled" ? "Đã hủy" : "Đã ghi nhận"}
+                Đã ghi nhận
               </small>
               {selected.recipientName && <p>{selected.recipientName}</p>}
+              {selected.recipientAccount && <p>{selected.recipientAccount}</p>}
             </div>
           </AdaptiveDialog>
         ))}

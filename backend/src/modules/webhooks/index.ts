@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { createHash, timingSafeEqual } from "node:crypto";
-import { and, eq, gte, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, or, sql } from "drizzle-orm";
+import { findReceipt } from "../transactions/reconcile.js";
 import { z } from "zod";
 import { env } from "../../config/env.js";
 import { db } from "../../config/db.js";
@@ -51,7 +52,7 @@ export function webhookRoutes(app: FastifyInstance) {
         const data = {
           amount: p.transferAmount,
           sepayTxId: p.id,
-          sepayReference: p.referenceCode,
+          sepayReference: p.referenceCode?.trim() || undefined,
           transactionDate: sql`${p.transactionDate}::timestamp AT TIME ZONE ${env.APP_TIMEZONE}`,
           updatedAt: new Date(),
         };
@@ -73,7 +74,10 @@ export function webhookRoutes(app: FastifyInstance) {
             .from(t)
             .leftJoin(a, eq(a.id, t.bankAccountId))
             .where(and(
-              eq(t.status, "pending"),
+              or(
+                eq(t.status, "pending"),
+                and(eq(t.status, "confirmed"), eq(t.amount, p.transferAmount)),
+              ),
               isNull(t.sepayTxId),
               gte(t.createdAt, sql`now() - interval '72 hours'`),
               inArray(
@@ -113,6 +117,13 @@ export function webhookRoutes(app: FastifyInstance) {
         const candidates = matching.length ? matching : accounts;
         if (candidates.length !== 1) return;
         const [bank] = candidates;
+        if (data.sepayReference) {
+          const qr = await findReceipt(tx, bank.userId, bank.id, data.sepayReference, data.amount, "qr");
+          if (qr) {
+            await tx.update(t).set(data).where(eq(t.id, qr.id));
+            return bank.userId;
+          }
+        }
         await tx
           .insert(t)
           .values({

@@ -7,14 +7,12 @@ import { BudgetMeter } from "../budgets/BudgetMeter";
 import { apiClient, useAuth } from "../../lib/api";
 import { useData, refreshResources } from "../../lib/data";
 import {
-  accountLabel,
   type Account,
-  type Bank,
   type Budgets,
   type Category,
   type Transaction,
 } from "../../lib/types";
-import { monthKey } from "../../lib/format";
+import { monthKey, money } from "../../lib/format";
 import { bankDeeplink } from "../../lib/deeplink";
 import type { VietQR } from "../../lib/vietqr";
 import {
@@ -22,6 +20,10 @@ import {
   pendingKey,
   rememberPending,
 } from "../../hooks/useReturnFromBank";
+import { ArrowUpRight, Check, Copy, ScanLine } from "lucide-react";
+import { BankLogo } from "../../components/BankLogo";
+import { bankNames } from "../../lib/bankNames";
+import "./payment.css";
 import { Reader } from "./Reader";
 
 async function copy(text: string) {
@@ -56,149 +58,137 @@ export default function QrScannerPage() {
 function Payment({ qr, reset }: { qr: VietQR; reset: () => void }) {
   const user = useAuth((s) => s.session!.user.id);
   const accounts = useData<Account[]>("/banks/accounts"),
-    catalog = useData<Bank[]>("/banks/catalog"),
     cats = useData<Category[]>("/categories"),
     budgets = useData<Budgets>("/budgets?month=" + monthKey());
-  const [bankId, setBank] = useState(""),
+  const lastBank = "qrBank:" + user;
+  const [bankId, setBank] = useState(
+      () => localStorage.getItem(lastBank) || "",
+    ),
     [category, setCategory] = useState(""),
-    [amount, setAmount] = useState(qr.amount ? String(qr.amount) : "");
-
+    [note, setNote] = useState(""),
+    [amount, setAmount] = useState("");
+  const linked = accounts.data ?? [];
   const bank =
-    accounts.data?.find((a) => a.id === bankId) ||
-    accounts.data?.find((a) => a.isDefault) ||
-    accounts.data?.[0];
+    linked.find((a) => a.id === bankId) ??
+    linked.find((a) => a.isDefault) ??
+    linked[0];
   const budget = budgets.data?.byCategory.find(
     (b) => b.categoryId === category,
   );
-  // Chỉ ẩn ô nhập số tiền trước khi QR tĩnh có thể điền mã SePay (tránh lỗi mở app nhập sẵn số tiền)
-  const willUseSePay = qr.modifiable && Boolean(bank?.sepayEnabled);
+  const recipient = bankNames[qr.bankBin] || "BIN " + qr.bankBin;
+  const value = qr.modifiable ? null : (qr.amount ?? Number(amount));
 
   const init = useMutation({
     mutationFn: async () => {
+      if (!bank || !note.trim() || !category)
+        throw Error("Hãy điền đủ thông tin khoản chi.");
       if (localStorage.getItem(pendingKey(user))) {
         checkPending();
         throw Error("Hãy xử lý giao dịch đang chờ trước khi mở giao dịch mới.");
       }
-      const value = willUseSePay ? null : amount ? Number(amount) : null;
       const res = await apiClient.post<{
         transaction: Transaction;
         willAutoConfirmBySePay: boolean;
         finalDescription: string;
       }>("/transactions/qr-init", {
-        bankAccountId: bank!.id,
+        bankAccountId: bank.id,
         categoryId: category,
         qrType: qr.qrType,
         modifiable: qr.modifiable,
         amount: value ?? undefined,
+        description: note.trim(),
         originalDescription: qr.description,
         recipientBankBin: qr.bankBin,
         recipientAccount: qr.accountNumber,
-        recipientName: qr.recipientName || undefined,
+        recipientName: qr.recipientName.trim() || undefined,
       });
       rememberPending(user, {
         id: res.transaction.id,
         auto: res.willAutoConfirmBySePay,
       });
-      const desc = qr.modifiable ? res.finalDescription : qr.description;
-      const url = bankDeeplink(
-        bank!.bank.appId,
+      localStorage.setItem(lastBank, bank.id);
+      void refreshResources();
+      return bankDeeplink(
+        bank.bank.appId,
         qr.accountNumber,
         qr.bankBin,
         value,
-        desc,
+        qr.modifiable ? res.finalDescription : qr.description,
         qr.recipientName || undefined,
         window.location.origin + window.location.pathname,
       );
-      void refreshResources();
-      return { url, desc };
     },
-    onSuccess: ({ url }) => window.location.assign(url),
+    onSuccess: (url) => window.location.assign(url),
   });
-
-  const desc = init.data?.desc ?? qr.description;
-  const linkedBanks = accounts.data ?? [];
 
   return (
     <>
-      <div className="heading">
-        <h2>{qr.recipientName || "Người nhận"}</h2>
-        <Button disabled={init.isPending} onClick={reset}>
-          Quét mã khác
-        </Button>
-      </div>
-      <p>
-        {catalog.data?.find((b) => b.bin === qr.bankBin)?.shortName ||
-          qr.bankBin}{" "}
-        · <b>{qr.accountNumber}</b>
-      </p>
-      <p>
-        Nội dung chuyển khoản ·{" "}
-        <b>
-          {desc ||
-            (willUseSePay
-              ? `${bank?.sepayPrefix || "SEVQR"} CT•••••• (tự sinh khi mở app)`
-              : "Trống")}
-        </b>
-      </p>
-      <div className="chips">
-        <Button onClick={() => copy(qr.accountNumber)}>Sao chép STK</Button>
-        {desc && <Button onClick={() => copy(desc)}>Sao chép nội dung</Button>}
-      </div>
+      <section className="qr-recipient">
+        <div className="qr-heading">
+          <h2>Người nhận</h2>
+          <button type="button" disabled={init.isPending} onClick={reset}>
+            <ScanLine size={17} /> Quét lại
+          </button>
+        </div>
+        <div className="qr-destination">
+          <BankLogo bin={qr.bankBin} size={42} />
+          <div>
+            <strong>{qr.recipientName.trim() || recipient}</strong>
+            {qr.recipientName.trim() && <small>{recipient}</small>}
+            <span>{qr.accountNumber}</span>
+          </div>
+          <button
+            type="button"
+            aria-label="Sao chép số tài khoản"
+            onClick={() => copy(qr.accountNumber)}
+          >
+            <Copy size={18} />
+          </button>
+        </div>
+        {!qr.recipientName.trim() && (
+          <small>Kiểm tra tên người nhận trong ứng dụng ngân hàng.</small>
+        )}
+      </section>
       <form
+        className="qr-payment"
         onSubmit={(e) => {
           e.preventDefault();
-          init.mutate();
+          if (!init.isPending && !init.data) init.mutate();
         }}
       >
         <fieldset disabled={init.isPending || !!init.data}>
-          <div>
-            <p className="muted" style={{ marginBottom: 6 }}>
-              Chọn ứng dụng ngân hàng để mở
-            </p>
-            {linkedBanks.length > 1 ? (
-              <div className="chips" style={{ marginBottom: 8 }}>
-                {linkedBanks.map((a) => (
-                  <Button
-                    key={a.id}
-                    type="button"
-                    className={bank?.id === a.id ? "primary" : ""}
-                    onClick={() => setBank(a.id)}
-                  >
-                    {a.nickname || a.bank.shortName}
-                    {a.sepayEnabled ? " · SePay" : ""}
-                  </Button>
-                ))}
-              </div>
-            ) : (
-              <label>
-                Ngân hàng chuyển
-                <select
-                  value={bank?.id || ""}
-                  onChange={(e) => setBank(e.target.value)}
-                  required
-                >
-                  <option value="">Chọn tài khoản</option>
-                  {linkedBanks.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {accountLabel(a)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-          </div>
-          {linkedBanks.length === 0 && (
-            <Link to="/banks">Nối tài khoản ngân hàng</Link>
+          {qr.modifiable ? (
+            <div className="qr-value">
+              <span>Số tiền</span>
+              <strong>Nhập tại ngân hàng</strong>
+              {qr.amount !== null && (
+                <small>Số tiền trên QR · {money(qr.amount)}</small>
+              )}
+            </div>
+          ) : qr.amount !== null ? (
+            <div className="qr-value">
+              <span>Số tiền trên QR</span>
+              <strong>{money(qr.amount)}</strong>
+            </div>
+          ) : (
+            <CurrencyInput value={amount} onChange={setAmount} />
           )}
-          <p className={"notice " + (qr.modifiable ? "safe" : "warning")}>
-            {!qr.modifiable
-              ? "QR động hoặc có nội dung cố định. Giữ nguyên nội dung gốc để thanh toán đúng đơn hàng."
-              : bank?.sepayEnabled
-                ? "QR tĩnh có SePay. Hệ thống tự điền STK + mã SEVQR, bạn chỉ cần nhập số tiền bên app ngân hàng để SePay tự chốt."
-                : "QR tĩnh. Bạn sẽ xác nhận khoản chi khi trở lại."}
-          </p>
           <label>
-            Danh mục chi tiêu
+            <span>
+              Nội dung khoản chi <b aria-hidden="true">*</b>
+            </span>
+            <input
+              required
+              maxLength={500}
+              placeholder="Ví dụ: Cơm trưa với đồng nghiệp"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+            />
+          </label>
+          <label>
+            <span>
+              Danh mục <b aria-hidden="true">*</b>
+            </span>
             <select
               value={category}
               onChange={(e) => setCategory(e.target.value)}
@@ -215,33 +205,64 @@ function Payment({ qr, reset }: { qr: VietQR; reset: () => void }) {
           {budget && budget.alertLevel !== "safe" && (
             <BudgetMeter budget={budget} />
           )}
-          {!willUseSePay && (
-            <CurrencyInput
-              value={amount}
-              onChange={setAmount}
-              readOnly={qr.amount !== null}
-              required={false}
-            />
+          {accounts.isLoading && <small>Đang tải ngân hàng…</small>}
+          {accounts.data?.length === 0 && (
+            <Link to="/banks">+ Nối tài khoản ngân hàng</Link>
+          )}
+          {bank && (
+            <div role="group" aria-label="Chuyển từ" className="qr-sources">
+              <strong>Chuyển từ</strong>
+              <div className="qr-options">
+                {linked.map((a) => (
+                  <button
+                    key={a.id}
+                    type="button"
+                    aria-pressed={bank.id === a.id}
+                    onClick={() => setBank(a.id)}
+                  >
+                    <BankLogo bin={a.bank.bin} size={28} />
+                    <span>
+                      {a.bank.shortName}
+                      {(a.nickname || a.accountNumber) && (
+                        <small>
+                          {[
+                            a.nickname,
+                            a.accountNumber && "••" + a.accountNumber.slice(-4),
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </small>
+                      )}
+                    </span>
+                    {a.id === bank.id && <Check size={15} strokeWidth={3} />}
+                  </button>
+                ))}
+              </div>
+            </div>
           )}
           {!init.data && (
-            <Button className="primary" type="submit" disabled={!bank}>
-              Mở app {bank ? bank.bank.shortName : "ngân hàng"} để thanh toán
+            <Button
+              className="primary"
+              type="submit"
+              disabled={
+                !bank ||
+                !category ||
+                !note.trim() ||
+                (value !== null && value < 1)
+              }
+            >
+              {init.isPending
+                ? "Đang mở…"
+                : "Mở " + (bank?.bank.shortName ?? "ngân hàng")}
+              <ArrowUpRight size={18} />
             </Button>
           )}
         </fieldset>
         <ErrorText
-          error={
-            init.error ||
-            accounts.error ||
-            catalog.error ||
-            cats.error ||
-            budgets.error
-          }
+          error={init.error || accounts.error || cats.error || budgets.error}
         />
       </form>
-      {init.data && (
-        <Button onClick={checkPending}>Kiểm tra trạng thái giao dịch</Button>
-      )}
+      {init.data && <Button onClick={checkPending}>Kiểm tra giao dịch</Button>}
     </>
   );
 }

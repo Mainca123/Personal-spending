@@ -17,7 +17,7 @@ export function ReturnDialog({ user }: { user: string }) {
     <Confirm
       key={transaction.id}
       tx={transaction}
-      finish={() => finish(transaction.id)}
+      finish={finish}
       close={dismiss}
     />
   ) : null;
@@ -28,28 +28,39 @@ function Confirm({
   close,
 }: {
   tx: Transaction;
-  finish: () => void;
+  finish: (result: Transaction) => void;
   close: () => void;
 }) {
   const cats = useData<Category[]>("/categories");
   const [amount, setAmount] = useState(tx.amount ? String(tx.amount) : ""),
+    [reference, setReference] = useState(""),
     [category, setCategory] = useState(tx.categoryId || "");
-  const save = useWrite(async (action: "confirm" | "cancel") => {
-    try {
-      await apiClient.patch(
-        "/transactions/" + tx.id + "/" + action,
-        action === "confirm"
-          ? { amount: Number(amount), categoryId: category || undefined }
-          : undefined,
-      );
-    } catch (e) {
-      if (e instanceof ApiError && e.status === 409) checkPending();
-      throw e;
-    }
-    notify(
-      action === "confirm" ? "Đã ghi nhận khoản chi." : "Đã hủy giao dịch.",
-    );
-  }, finish);
+  const save = useWrite(
+    async (action: "confirm" | "cancel") => {
+      try {
+        const result = await apiClient.patch<Transaction>(
+          "/transactions/" + tx.id + "/" + action,
+          action === "confirm"
+            ? {
+                amount: Number(amount),
+                categoryId: category || undefined,
+                referenceCode: reference.trim() || undefined,
+              }
+            : undefined,
+        );
+        notify(
+          action === "confirm" ? "Đã ghi nhận khoản chi." : "Đã hủy giao dịch.",
+        );
+        return result;
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 409) checkPending();
+        throw e;
+      }
+    },
+    undefined,
+    undefined,
+    finish,
+  );
   return (
     <AdaptiveDialog
       title="Xác nhận giao dịch"
@@ -58,9 +69,9 @@ function Confirm({
       }}
     >
       <p>
-        {tx.recipientName} · {tx.recipientAccount}
+        {[tx.recipientName, tx.recipientAccount].filter(Boolean).join(" · ")}
       </p>
-      <p>{tx.description}</p>
+      <p>{tx.description !== tx.trackingCode && tx.description}</p>
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -68,6 +79,16 @@ function Confirm({
         }}
       >
         <CurrencyInput value={amount} onChange={setAmount} />
+        <label>
+          Mã giao dịch ngân hàng (nếu có)
+          <input
+            autoComplete="off"
+            maxLength={80}
+            placeholder="Mã trên biên lai"
+            value={reference}
+            onChange={(e) => setReference(e.target.value)}
+          />
+        </label>
         <label>
           Danh mục
           <select

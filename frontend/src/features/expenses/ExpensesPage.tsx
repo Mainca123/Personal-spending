@@ -18,11 +18,11 @@ import {
 } from "../../components/MobileFinance";
 import type { Overview } from "../../lib/types";
 import { ExpenseForm } from "./ExpenseForm";
+import { BankReference } from "../../components/BankReference";
 import { checkPending, rememberPending } from "../../hooks/useReturnFromBank";
 const statuses = {
   confirmed: "Đã ghi nhận",
   pending: "Chờ xác nhận",
-  cancelled: "Đã hủy",
 };
 function MonthTotal({ month }: { month: string }) {
   const stats = useData<Overview>("/stats/overview?month=" + month);
@@ -63,7 +63,7 @@ function ExpenseList({ month, initial }: { month: string; initial: string }) {
   });
   const cats = useData<Category[]>("/categories"),
     accounts = useData<Account[]>("/banks/accounts");
-  const rows = tx.data?.data || [],
+  const rows = tx.data?.data.filter((t) => t.status !== "cancelled") || [],
     total = tx.data?.meta?.total || 0;
   const cat = (t: Transaction) =>
     cats.data?.find((c) => c.id === t.categoryId)?.name || "Khác";
@@ -76,8 +76,6 @@ function ExpenseList({ month, initial }: { month: string; initial: string }) {
   const amount = (t: Transaction) =>
     (t.direction === "in" ? "+" : "−") + money(t.amount);
   const txTone = (t: Transaction) => {
-    if (t.status === "cancelled")
-      return { badge: "warning", cls: "tx-cancelled" };
     if (t.direction === "in") return { badge: "safe", cls: "tx-in" };
     return {
       badge: t.status === "pending" ? "warning" : "safe",
@@ -120,7 +118,7 @@ function ExpenseList({ month, initial }: { month: string; initial: string }) {
               <input
                 aria-label="Từ khóa"
                 type="search"
-                placeholder="Tìm nội dung giao dịch"
+                placeholder="Tìm nội dung hoặc mã GD"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
@@ -212,7 +210,8 @@ function ExpenseList({ month, initial }: { month: string; initial: string }) {
                         <td>{dateTime(t.transactionDate)}</td>
                         <td>{cat(t)}</td>
                         <td>
-                          {t.description || "Khoản chi"}
+                          {(t.description !== t.trackingCode && t.description) || t.recipientName || "Khoản chi"}
+                          <BankReference tx={t} />
                           <small>
                             {t.bankAccountId
                               ? bank(t)
@@ -223,7 +222,7 @@ function ExpenseList({ month, initial }: { month: string; initial: string }) {
                         </td>
                         <td>
                           <Badge className={tone.badge}>
-                            {statuses[t.status]}
+                            {t.status === "pending" ? statuses.pending : statuses.confirmed}
                           </Badge>
                         </td>
                         <td className={"tx-amount " + tone.cls}>{amount(t)}</td>

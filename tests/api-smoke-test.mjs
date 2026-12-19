@@ -155,6 +155,7 @@ async function smoke() {
 
   const qr = {
     bankAccountId: account.id,
+    description: "Chi thử QR",
     categoryId: category.id,
     amount: 20000,
     recipientBankBin: "970415",
@@ -219,9 +220,11 @@ async function smoke() {
       await hook(key, 200);
       const confirmed = await tx();
       assert.equal(confirmed.status, "confirmed");
+      assert.equal(confirmed.description, qr.description);
+      assert.equal(confirmed.sepayReference, payload.referenceCode);
       assert.equal(Number(confirmed.amount), payload.transferAmount);
       await hook(key, 200);
-      assert.equal((await get("/transactions?month=" + month)).length, 3);
+      assert.equal((await get("/transactions?month=" + month)).length, 2);
       const { overall } = await get("/budgets?month=" + month);
       assert.equal(overall.spentAmount, 101500);
       assert.equal(overall.alertLevel, "exceeded");

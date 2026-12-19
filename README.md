@@ -34,7 +34,8 @@ Xem [hướng dẫn cấu hình 9Router, Resend và kiểm thử trên điện t
 - **Tự động đọc chuẩn EMVCo VietQR (TLV):** Nhận diện chính xác ngân hàng nhận, số tài khoản, số tiền, nội dung gốc và phân biệt **QR Tĩnh (`tag 01 = 11`)** vs **QR Động (`tag 01 = 12`)**.
 - **Xử lý thông minh 2 luồng:**
   - **QR Tĩnh (có thể thêm nội dung):** Tự động gắn mã `SEVQR CTxxxx` nếu ngân hàng bật SePay để tự động chốt giao dịch qua Webhook.
-  - **QR Động / QR cửa hàng có mã đơn cố định:** Giữ nguyên nội dung gốc để tránh lỗi thanh toán và thông báo rõ cho người dùng.
+  - **QR động hoặc có nội dung cố định** giữ nguyên mã đơn. Gọn yêu cầu nhập tiền nếu mã chưa có số tiền. QR cho phép đổi nội dung chuyển bước nhập tiền sang ngân hàng.
+- Ghi chú khoản chi chỉ lưu trong Gọn. Sổ chi hiển thị mã giao dịch từ ngân hàng hoặc mã nhập tay từ biên lai. Danh sách tên và logo lưu tại ứng dụng lấy từ [VietQR API Banks](https://www.vietqr.io/api-bank).
 - **Mở app ngân hàng & Tự quay lại web:** Mở Deeplink trực tiếp sang app ngân hàng đã nối (VietinBank iPay, VCB, MB, TPBank...); khi chuyển xong quay lại tab web sẽ tự động kiểm tra trạng thái SePay hoặc bật Bottom Sheet xác nhận 1 chạm.
 
 ### 3. Mục tiêu & Công việc (3 cấp)

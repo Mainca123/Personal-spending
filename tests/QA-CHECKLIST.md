@@ -25,9 +25,9 @@ Mỗi lần chạy tạo một tài khoản QA mới và giữ dữ liệu để
 - [ ] Thêm điều cần cải thiện khi bỏ trống kế hoạch, rồi thêm điều thứ hai có kế hoạch. Lần hoàn thiện đầu cộng thêm 5 điểm. Ở 2/2, đọc lời nhắc, sửa/xóa một dòng rồi thêm lại. Kiểm tra tổng điểm sau khi tải lại.
 - [ ] Mở cùng ngày trong hai tab, ghi đến giới hạn ở tab thứ nhất, gửi từ tab còn dữ liệu cũ. Kiểm tra phản hồi 422 hiển thị nhẹ nhàng, giữ nội dung nhập và cập nhật lại bộ đếm.
 - [ ] Ghi vào các ngày liên tiếp trong bộ dữ liệu thử. Kiểm tra thưởng ở ngày 3, 7, 30 lần lượt +15, +40, +150 điểm. Bỏ trống một ngày, kiểm tra chuỗi hiện tại và kỷ lục. Chọn ô lịch để xem lại ngày tương ứng, đổi tháng và đối chiếu màu với trạng thái ngày.
-- [ ] Mở camera từ nút QR, lần lượt cho phép và từ chối quyền camera. Quét QR tĩnh bằng tài khoản thử đã bật SePay. Kiểm tra người nhận, danh mục, cảnh báo ngân sách và mã SEVQR trước khi mở app ngân hàng.
+- [ ] Quét QR tĩnh với hai ngân hàng. Kiểm tra logo, người nhận, danh mục và ghi chú bắt buộc. Số tiền nhập tại ngân hàng. Kiểm tra ghi chú riêng không xuất hiện trong deeplink và màn quét không hiển thị mã đối soát.
 - [ ] Gửi webhook thử trong khi web ở nền. Quay lại đúng tab/PWA và xác minh giao dịch đã xác nhận, số tiền khớp webhook. Chuyển app và trở về thêm lần nữa, kiểm tra số giao dịch giữ nguyên.
-- [ ] Quét QR động có mã đơn và QR tĩnh có nội dung cố định. Kiểm tra nội dung nguyên vẹn ở màn hình xem trước, nút sao chép và deeplink. Quay lại khi giao dịch còn pending, sửa số tiền và xác nhận. Lặp lại với một giao dịch mới và chọn hủy.
+- [ ] Quét QR có nội dung cố định. Kiểm tra số tiền bắt buộc nếu mã thiếu số tiền, giữ nguyên mã đơn trong deeplink. Quay lại nhập mã biên lai và xác nhận. Tìm mã trong Sổ chi. Lặp lại với giao dịch khác và hủy, kiểm tra giao dịch biến mất.
 - [ ] Đăng xuất rồi đăng nhập bằng tài khoản QA thứ hai. Đối chiếu mục tiêu, điểm và lịch sử với dữ liệu của tài khoản đang mở.
 
 ## Laptop Chrome
@@ -36,7 +36,7 @@ Mỗi lần chạy tạo một tài khoản QA mới và giữ dữ liệu để
 - [ ] Dùng Tab, Shift+Tab, Enter, Escape để tạo/sửa mục tiêu và hủy hộp thoại. Kiểm tra thứ tự focus, tên nút sửa/xóa và trạng thái hoàn thành khi dùng trình đọc màn hình.
 - [ ] Mở dashboard, đối chiếu cả hai widget với trang chi tiết. Tạo/sửa/xóa ở ngày khác rồi quay lại hôm nay. Kiểm tra bộ đếm, tháng đang xem và dữ liệu khi tải lại.
 - [ ] Thử đăng ký, đăng nhập, làm mới phiên, thêm ngân hàng và danh mục. Với hạn mức 100.000đ và ngưỡng 80%, lần lượt kiểm tra 79.999đ, 80.000đ, 100.000đ và số tiền vượt trên dashboard, trang ngân sách và form QR.
-- [ ] Thử tải ảnh QR tĩnh/động, ảnh không đọc được và webcam. Đối chiếu giao dịch thủ công, giao dịch SePay và giao dịch pending/cancelled trong bảng lọc. Chỉ giao dịch confirmed được tính vào tổng chi.
+- [ ] Kiểm tra Sổ chi trên laptop chỉ hiển thị giao dịch đã ghi nhận hoặc chờ xác nhận. Chỉ giao dịch đã ghi nhận được tính vào tổng chi.
 - [ ] Tải lại khi mất mạng, sau đó kết nối lại. Kiểm tra thông báo lỗi, nút thử lại, trạng thái danh sách rỗng và khả năng tiếp tục nhập liệu.
 
 ## Benchmark nhanh với autocannon

@@ -835,7 +835,12 @@ article.tx.tx-cancelled {
   justify-content: center;
   margin-top: 16px;
 }
+.bank-reference {
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
 .qr-card {
+  grid-template-columns: minmax(0, 1fr);
   max-width: 650px;
   width: 100%;
   display: grid;

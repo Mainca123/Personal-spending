@@ -1,11 +1,12 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { randomBytes } from "node:crypto";
-import { and, eq, desc, ilike, count, sql } from "drizzle-orm";
+import { and, eq, ne, or, desc, ilike, count, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../../config/db.js";
 import { env } from "../../config/env.js";
 import { invalidate } from "../../config/cache.js";
 import { transactions as t } from "../../db/schema.js";
+import { findReceipt } from "./reconcile.js";
 import {
   ok,
   deleted,
@@ -32,6 +33,12 @@ const fields = {
 };
 const owner = (r: FastifyRequest) =>
   and(eq(t.userId, uid(r)), eq(t.id, idOf(r)));
+const confirmation = z.strictObject({
+  amount: money,
+  categoryId: z.uuid().optional(),
+  description: label(500).optional(),
+  referenceCode: label(80).optional(),
+});
 export function transactionRoutes(app: FastifyInstance) {
   const path = "/transactions";
   app.get(path, async (req) => {
@@ -51,8 +58,11 @@ export function transactionRoutes(app: FastifyInstance) {
       eq(t.userId, uid(req)),
       q.categoryId ? eq(t.categoryId, q.categoryId) : undefined,
       q.direction ? eq(t.direction, q.direction) : undefined,
-      q.status ? eq(t.status, q.status) : undefined,
-      q.search ? ilike(t.description, containsLiteral(q.search)) : undefined,
+      q.status ? eq(t.status, q.status) : ne(t.status, "cancelled"),
+      q.search ? or(
+        ilike(t.description, containsLiteral(q.search)),
+        ilike(t.sepayReference, containsLiteral(q.search)),
+      ) : undefined,
       q.month
         ? sql`${t.transactionDate} >= (${q.month + "-01"}::timestamp AT TIME ZONE ${env.APP_TIMEZONE})
       AND ${t.transactionDate} < ((${q.month + "-01"}::date + interval '1 month') AT TIME ZONE ${env.APP_TIMEZONE})`
@@ -107,12 +117,18 @@ export function transactionRoutes(app: FastifyInstance) {
         categoryId: z.uuid(),
         qrType: z.enum(["static", "dynamic"]),
         modifiable: z.boolean(),
-        amount: z.number().int().nonnegative().optional(),
+        amount: money.optional(),
+        description: label(500),
         originalDescription: z.string().max(500).optional(),
         recipientBankBin: z.string().regex(/^\d{6}$/),
         recipientAccount: label(40),
         recipientName: label(120).optional(),
       })
+      .refine(
+        (v) => v.amount !== undefined ||
+          (v.qrType === "static" && v.modifiable && !v.originalDescription?.trim()),
+        { path: ["amount"], message: "Cần số tiền cho mã QR cố định." },
+      )
       .parse(req.body);
     const transaction = await db.transaction(async (tx) => {
       const bank = required(await checkLinks(tx, uid(req), q));
@@ -137,7 +153,7 @@ export function transactionRoutes(app: FastifyInstance) {
             recipientAccount: q.recipientAccount,
             recipientName: q.recipientName,
             trackingCode,
-            description: trackingCode ?? q.originalDescription ?? "",
+            description: q.description,
             amount: q.amount ?? 0,
             source: "qr_" + q.qrType,
             status: "pending",
@@ -151,7 +167,7 @@ export function transactionRoutes(app: FastifyInstance) {
     invalidate(uid(req));
     return ok({
       transaction,
-      finalDescription: transaction.description,
+      finalDescription: transaction.trackingCode ?? q.originalDescription ?? "",
       trackingCode: transaction.trackingCode,
       willAutoConfirmBySePay: !!transaction.trackingCode,
     });
@@ -175,21 +191,13 @@ export function transactionRoutes(app: FastifyInstance) {
   });
   for (const action of ["confirm", "cancel"] as const) {
     app.patch(path + "/:id/" + action, async (req) => {
-      const values =
-        action === "confirm"
-          ? z
-              .strictObject({
-                amount: money,
-                categoryId: z.uuid().optional(),
-                description: fields.description.optional(),
-              })
-              .parse(req.body)
-          : {};
+      const values: Partial<z.infer<typeof confirmation>> =
+        action === "confirm" ? confirmation.parse(req.body) : {};
       const row = await db.transaction(async (tx) => {
         const current = required(
           (
             await tx
-              .select({ status: t.status })
+              .select({ status: t.status, bankAccountId: t.bankAccountId })
               .from(t)
               .where(owner(req))
               .for("update")
@@ -201,12 +209,26 @@ export function transactionRoutes(app: FastifyInstance) {
             "TRANSACTION_NOT_PENDING",
             "Giao dịch đã được xử lý.",
           );
-        await checkLinks(tx, uid(req), values);
+        const { referenceCode, ...changes } = values;
+        await checkLinks(tx, uid(req), changes);
+        const imported = referenceCode && current.bankAccountId && changes.amount
+          ? await findReceipt(tx, uid(req), current.bankAccountId, referenceCode, changes.amount, "import")
+          : undefined;
+        if (imported) {
+          // Keep the original QR id and note. Retire the imported duplicate
+          // in the same transaction that transfers its unique webhook id.
+          await tx.update(t)
+            .set({ status: "cancelled", sepayTxId: null, updatedAt: new Date() })
+            .where(eq(t.id, imported.id));
+        }
         return (
           await tx
             .update(t)
             .set({
-              ...values,
+              ...changes,
+              sepayReference: referenceCode,
+              sepayTxId: imported?.sepayTxId,
+              transactionDate: imported?.transactionDate,
               status: action === "confirm" ? "confirmed" : "cancelled",
               updatedAt: new Date(),
             })

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Landmark } from "lucide-react";
+import { BankLogo } from "../../components/BankLogo";
 import {
   AdaptiveDialog,
   Badge,
@@ -32,7 +32,7 @@ export default function BanksPage() {
         {accounts.data?.map((a) => (
           <Card key={a.id}>
             <div className="heading">
-              <Landmark />
+              <BankLogo bin={a.bank.bin} />
               {a.isDefault && <Badge>Mặc định</Badge>}
             </div>
             <h2>{a.nickname || a.bank.shortName}</h2>
