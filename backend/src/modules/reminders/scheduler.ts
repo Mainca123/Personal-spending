@@ -84,6 +84,13 @@ type Job = {
   delivery_key: string;
   delivery_body: string | null;
 };
+// Only log the stage and a stable code. Database errors can include the mail payload.
+function failureCode(error: unknown) {
+  if (error instanceof ApiError) return error.code;
+  if (error instanceof Error && "code" in error && typeof error.code === "string" &&
+      /^[A-Z0-9_]{5,32}$/.test(error.code)) return error.code;
+  return "UNKNOWN";
+}
 async function processJob(job: Job) {
   const { user_id: user, day, delivery_key: key } = job;
   const finish = () =>
@@ -102,7 +109,7 @@ async function processJob(job: Job) {
       } catch (error) {
         if (error instanceof ApiError && error.code === "AI_DAILY_LIMIT")
           advice = "\n\n" + error.message;
-        else console.warn("Reminder AI unavailable");
+        else console.warn("Reminder AI unavailable", failureCode(error));
       }
     }
     const remaining = await openItems(user, day);
@@ -133,12 +140,17 @@ export async function runReminders() {
   // Lease one job per worker. A crashed worker can be retried after five minutes.
   async function worker() {
     for (let n = 0; n < 15; n++) {
+      // The TiDB PostgreSQL endpoint rejects date + time and timestamp::time.
+      // Compare zero-padded local minutes. A save in the scheduled minute is
+      // eligible, but a new schedule saved after that minute starts tomorrow.
       const { rows } = await pool.query<Job>(
         `WITH local_clock AS (SELECT now() AT TIME ZONE $1 AS t),
  due AS (SELECT r.user_id,u.email,c.t,r.delivery_key,r.delivery_body FROM reminder_settings r JOIN users u ON u.id=r.user_id CROSS JOIN local_clock c
  WHERE enabled AND NOT u.is_locked AND u.role='user' AND u.email=r.verified_address
  AND (last_day IS NULL OR last_day<c.t::date)
- AND send_time<=c.t::time AND (changed_at AT TIME ZONE $1)<c.t::date+send_time+interval '1 minute'
+ AND to_char(r.send_time,'HH24:MI') <= to_char(c.t,'HH24:MI')
+ AND to_char(r.changed_at AT TIME ZONE $1,'YYYY-MM-DD HH24:MI')
+     <= (to_char(c.t,'YYYY-MM-DD') || ' ' || to_char(r.send_time,'HH24:MI'))
  AND (next_attempt IS NULL OR next_attempt<=now())
  ORDER BY send_time LIMIT 1 FOR UPDATE OF r SKIP LOCKED)
  UPDATE reminder_settings r SET next_attempt=now()+interval '5 minutes',
@@ -150,8 +162,8 @@ export async function runReminders() {
       if (!rows.length) break;
       try {
         await processJob(rows[0]);
-      } catch {
-        console.warn("Reminder failed, retry scheduled");
+      } catch (error) {
+        console.warn("Reminder failed, retry scheduled", failureCode(error));
       }
     }
   }
@@ -159,10 +171,19 @@ export async function runReminders() {
 }
 export function startReminders() {
   let active: Promise<void> | undefined;
+  let lastFailure: string | undefined;
   function tick() {
     if (!active)
       active = runReminders()
-        .catch(() => console.warn("Reminder scheduler unavailable"))
+        .then(() => {
+          if (lastFailure) console.info("Reminder scheduler recovered");
+          lastFailure = undefined;
+        })
+        .catch((error) => {
+          const code = failureCode(error);
+          if (code !== lastFailure) console.warn("Reminder scheduler unavailable", code);
+          lastFailure = code;
+        })
         .finally(() => {
           active = undefined;
         });

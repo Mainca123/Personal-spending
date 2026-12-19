@@ -1738,9 +1738,19 @@ it("verifies reminder opt-in, skips completed days and sends once across competi
       429,
     );
     const code = mail[0].text.match(/\d{6}/)[0];
-    expect(await set({ code })).toMatchObject({
+    expect(await set({ code, time: "21:45", frequency: "weekly" })).toMatchObject({
       verified: true,
       enabled: true,
+      time: "21:45",
+    });
+    // A confirmed expense alone must not suppress a daily journal reminder.
+    await data("POST", "/transactions", {
+      amount: 50000, categoryId: null, description: "Private lunch",
+    }, auth);
+    expect(await set()).toMatchObject({
+      verified: true,
+      enabled: true,
+      frequency: "daily",
       time: "00:00",
     });
     const due = () =>
@@ -1748,11 +1758,24 @@ it("verifies reminder opt-in, skips completed days and sends once across competi
         "UPDATE reminder_settings SET changed_at=now()-interval '1 day',last_day=NULL WHERE user_id=$1",
         [user.user.id],
       );
-    await due();
+    const changedAt = (time: string) => pool.query(
+      `UPDATE reminder_settings
+       SET changed_at=((now() AT TIME ZONE $2)::date::text || ' ' || $3)::timestamp AT TIME ZONE $2
+       WHERE user_id=$1`,
+      [user.user.id, env.APP_TIMEZONE, time],
+    );
+    await changedAt("00:01:00");
+    await runReminders();
+    expect(mail).toHaveLength(1); // Saving after the scheduled minute starts tomorrow.
+    await changedAt("00:00:45");
     await Promise.all([runReminders(), runReminders()]);
     await runReminders();
     expect(mail).toHaveLength(2);
     expect(mail[1].text).toContain("Chi hợp lý");
+    expect(mail[1].text).toContain("Ghi một việc tốt");
+    expect(mail[1].text).toContain("Ghi một điều cần cải thiện");
+    expect(mail[1].text).not.toContain("Private lunch");
+    expect(mail[1].text).not.toContain("giao dịch chờ xác nhận");
     expect(mail[1].to).toEqual(["notify@example.test"]);
     for (const type of ["good", "bad"])
       await data(
@@ -1790,10 +1813,16 @@ it("verifies reminder opt-in, skips completed days and sends once across competi
     expect(mail[4]).toEqual(mail[3]);
     expect(keys[4]).toBeTruthy();
     expect(keys[4]).toEqual(keys[3]);
+    await set({ frequency: "off" });
+    await due();
+    await runReminders();
+    expect(mail).toHaveLength(6);
+    expect(mail[5].text).toContain("1 mục tiêu");
+    expect(mail[5].text).not.toContain("Gợi ý AI");
     await set({ enabled: false });
     await due();
     await runReminders();
-    expect(mail).toHaveLength(5);
+    expect(mail).toHaveLength(6);
     await data("DELETE", "/goals/" + task.id, undefined, auth);
   } finally {
     api.mockRestore();
