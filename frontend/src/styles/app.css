@@ -839,7 +839,7 @@ article.tx.tx-cancelled {
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
-  gap: 4px 14px;
+  gap: 4px 8px;
   color: var(--ink);
   font-weight: 650;
   text-align: left;
@@ -850,9 +850,6 @@ article.tx.tx-cancelled {
   color: #06634f;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
-}
-.mobile .ledger-day {
-  justify-content: space-between;
 }
 .desk-ledger tbody .ledger-day-row th {
   text-align: left;

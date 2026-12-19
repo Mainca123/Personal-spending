@@ -396,6 +396,16 @@ try {
     if (actual !== expected)
       throw Error("Category color " + actual + " instead of " + expected);
   };
+  const checkDailyTotal = async () => {
+    const heading = page.locator(".ledger-day").first();
+    await heading.getByText("Tổng chi 1.290.000đ", { exact: true }).waitFor();
+    const gap = await heading.evaluate((el) => {
+      const date = el.querySelector("span").getBoundingClientRect();
+      const total = el.querySelector("strong").getBoundingClientRect();
+      return total.top >= date.bottom ? Infinity : total.left - date.right;
+    });
+    if (gap < 0 || gap > 10) throw Error("Daily total should follow date: " + gap);
+  };
   const report = async (name, w) => {
     await page.waitForTimeout(320);
     const issues = await page.evaluate(() =>
@@ -503,7 +513,7 @@ try {
         .waitFor({ timeout: 8000 });
       await report(name.split("?")[1] ? "categories" : name || "home", width);
       if (name === "expenses") {
-        await page.getByText("Tổng chi 1.290.000đ", {exact:true}).waitFor();
+        await checkDailyTotal();
         await page.locator(".pocket-row").first().click();
         await page.getByRole("dialog", { name: "Sửa khoản chi" }).waitFor();
         await page.getByLabel("Đóng", { exact: true }).click();
@@ -754,6 +764,7 @@ try {
     ]) {
       await page.goto(base + route);
       await page.locator(selector).first().waitFor();
+      if (route === "expenses") await checkDailyTotal();
       if (await page.locator('a[href="/qr"],.qr-card,.pocket-dock').count())
         throw Error("Unexpected scanner or mobile dock");
       if (
@@ -897,7 +908,7 @@ try {
   await page.getByText(/Nhật ký đã khóa/).first().waitFor();
   if(await goodEntry.count()) throw Error("Archived journal editable");
   await page.goto("http://127.0.0.1:5188/expenses");
-  await page.getByText("Tổng chi 1.290.000đ",{exact:true}).waitFor();
+  await checkDailyTotal();
   await page.goto("http://127.0.0.1:5188/goals");
   await page.getByLabel("Chọn ngày",{exact:true}).fill("2020-01-01");
   await page.getByText("Kỳ đã khóa · Chỉ xem mục tiêu").waitFor();
