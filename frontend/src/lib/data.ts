@@ -1,4 +1,5 @@
 import { useMutation, useQuery, QueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import { create } from "zustand";
 import { apiClient, useAuth } from "./api";
 import { dateKey, monthKey } from "./format";
@@ -16,8 +17,34 @@ export function useTodayReflection() {
     queryFn: () => apiClient.get<Reflection>("/reflections?date=" + day),
   });
 }
-type GoalCount = { total: number; completed: number; percent?: number };
-export function useGoalSummary(month: string, day = dateKey()) {
+type GoalCount = {
+  total: number;
+  completed: number;
+  percent?: number;
+  rated?: number;
+  missed?: number;
+};
+export function useGoalDay() {
+  const [day, setDay] = useState(() => dateKey());
+  useEffect(() => {
+    const check = () => {
+      const now = dateKey();
+      if (day === now) return;
+      setDay(now);
+      void client.invalidateQueries({ queryKey: ["goals"] });
+    };
+    const timer = window.setInterval(check, 15000);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [day]);
+  return day;
+}
+export function useGoalSummary(month: string, selected?: string) {
+  const today = useGoalDay();
+  const day = selected ?? today;
   return useQuery({
     queryKey: ["goals", "summary", day, month],
     queryFn: () =>
@@ -45,7 +72,7 @@ export function dataKey(path: string, userId: string | undefined) {
 }
 export function upsertById<T extends { id: string }>(rows: T[], item: T): T[] {
   return rows.some((row) => row.id === item.id)
-    ? rows.map((row) => row.id === item.id ? item : row)
+    ? rows.map((row) => (row.id === item.id ? item : row))
     : [...rows, item];
 }
 export const transactionResources = ["transactions", "stats", "budgets"];
@@ -58,7 +85,8 @@ export async function refreshResources(resources = transactionResources) {
       await client.cancelQueries({
         queryKey,
         fetchStatus: "fetching",
-        predicate: (query) => !query.isActive() || query.state.data === undefined,
+        predicate: (query) =>
+          !query.isActive() || query.state.data === undefined,
       });
       await client.invalidateQueries({ queryKey, refetchType: "active" });
     }),

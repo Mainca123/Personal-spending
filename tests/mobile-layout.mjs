@@ -52,6 +52,7 @@ try {
     timeZone: "Asia/Ho_Chi_Minh",
   }).format(new Date());
   const month = today.slice(0, 7);
+  const yesterday = new Date(Date.parse(today) - 86400000).toISOString().slice(0,10);
   const goal = {
     priority: 1,
     isCompleted: false,
@@ -97,6 +98,7 @@ try {
     },
     { ...goal, id: "run", title: "Chạy nhẹ 20 phút", parentId: "c" },
     { ...goal, id: "read", title: "Đọc 10 trang sách", priority: 2 },
+    { ...goal, id: "missed", title: "Việc hôm qua", periodKey: yesterday },
     {
       ...goal,
       id: "stretch",
@@ -304,7 +306,7 @@ try {
         ],
         "banks/catalog": [],
         "goals/summary": {
-          daily: { total: 3, completed: 1 },
+          daily: { total: 3, completed: 1, rated: 1, missed: 0, percent: 33 },
           monthly: { total: 1, completed: 0 },
           longTerm: { total: 1, completed: 0 },
         },
@@ -500,7 +502,7 @@ try {
     ]) {
       approved = false;
       resetData();
-      if (width === 414 && !["expenses", "settings"].includes(name)) continue;
+      if (width === 414 && !["expenses", "settings", "goals"].includes(name)) continue;
       analyzed = false;
       await page.goto("http://127.0.0.1:5188/" + name);
       await page
@@ -574,8 +576,11 @@ try {
         await page.getByLabel("Lý do chưa đạt 100%").fill("Chưa chạy đủ giờ");
         await report("progress", width);
         await buttonNamed("Lưu tiến độ").click();
-        await page.getByText(/^50% · /).first().waitFor();
-        await buttonNamed("Hoàn thành Chạy thêm 5 phút").click();
+        await page.getByText("50% · Hoàn thành khá", {exact:true}).waitFor();
+        await page.getByText("Đã có kết quả · 2").waitFor();
+        await page.getByText("Đã lưu 50% · Hoàn thành khá", {exact:true}).waitFor();
+        await report("rated",width);
+        await buttonNamed("Sửa tiến độ Chạy thêm 5 phút").click();
         await buttonNamed("100%").click();
         await buttonNamed("Lưu tiến độ").click();
         await buttonNamed("Sửa tiến độ Chạy thêm 5 phút").waitFor();
@@ -593,6 +598,18 @@ try {
         await page.locator("dialog").waitFor({ state: "hidden" });
         if (goals.some((g) => g.title === "Bài tập mới"))
           throw Error("Goal not deleted");
+        await buttonNamed("Đổi ngày").click();
+        await buttonNamed("Kỳ trước").click();
+        await page.getByText("Bỏ lỡ đánh giá").waitFor();
+        if (await page.locator(".toast").count()) throw Error("Stale score after date change");
+        await report("missed",width);
+        if (await buttonNamed("Thêm mục tiêu").count()) throw Error("Past day allows create");
+        await page.getByText("Việc hôm qua",{exact:true}).click();
+        await page.locator("dialog").getByText(/0% · Không đạt/).waitFor();
+        if (await buttonNamed("Sửa").count() || await buttonNamed("Hoàn thành mục tiêu").count()) throw Error("Past day editable");
+        await buttonNamed("Quay lại").click();
+        await buttonNamed("Kỳ sau").click();
+        await page.getByText("Đọc 10 trang sách",{exact:true}).waitFor();
         await buttonNamed("Xem lộ trình").click();
         await buttonNamed("Thêm mốc").click();
         if (
@@ -910,6 +927,9 @@ try {
   await page.goto("http://127.0.0.1:5188/expenses");
   await checkDailyTotal();
   await page.goto("http://127.0.0.1:5188/goals");
+  await page.getByLabel("Chọn ngày",{exact:true}).fill(yesterday);
+  await page.getByText("Bỏ lỡ đánh giá").waitFor();
+  if (await page.locator(".desk-goal button").count()) throw Error("Yesterday goal editable");
   await page.getByLabel("Chọn ngày",{exact:true}).fill("2020-01-01");
   await page.getByText("Kỳ đã khóa · Chỉ xem mục tiêu").waitFor();
   if(await page.getByRole("button",{name:"Thêm mục tiêu"}).count()) throw Error("Archived goal editable");

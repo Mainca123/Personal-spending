@@ -3,6 +3,7 @@ import { useIsMutating, useQueryClient } from "@tanstack/react-query";
 import {
   CalendarDays,
   Check,
+  X,
   ChevronRight,
   Flag,
   LockKeyhole,
@@ -16,10 +17,9 @@ import {
   periodLabel,
 } from "../../components/MobileFocus";
 import { apiClient } from "../../lib/api";
-import { useWrite } from "../../lib/data";
+import { useGoalDay, useWrite } from "../../lib/data";
 import {
   useGoals,
-  goalPercent,
   averageProgress,
   goalTreeKey,
   type Goal,
@@ -28,10 +28,11 @@ import {
 import { dateKey, PeriodPicker } from "./period";
 import { GoalEditor } from "./GoalEditor";
 import { GoalReview } from "./GoalReview";
-import { ProgressEditor } from "./GoalStatus";
+import { ProgressEditor, ResultLabel } from "./GoalStatus";
+import { canPlan, goalLocked, goalResult, isClosed } from "./outcome";
 import { periodLocked } from "../../lib/format";
 
-const count = (rows: Goal[]) => rows.filter((g) => g.isCompleted).length;
+const count = (rows: Goal[]) => rows.filter(isClosed).length;
 const priority = (g: Goal) =>
   "Ưu tiên " + ["", "cao", "trung bình", "thấp"][g.priority];
 const label = (g: Goal) => (g.periodKey ? periodLabel(g.periodKey) : "Dài hạn");
@@ -46,7 +47,8 @@ function GoalRow({
   open: (id: string) => void;
 }) {
   const [updating, setUpdating] = useState(false);
-  const archived = periodLocked(goal.periodKey);
+  const archived = goalLocked(goal.periodKey);
+  const result = goalResult(goal);
   const big = goal.scope === "long_term";
   return (
     <li className="focus-task">
@@ -62,13 +64,19 @@ function GoalRow({
         <button
           type="button"
           className="focus-check"
-          aria-pressed={goal.isCompleted}
-          aria-label={
-            (goal.isCompleted ? "Sửa tiến độ " : "Hoàn thành ") + goal.title
-          }
+          aria-pressed={!!result}
+          data-failed={result?.percent === 0}
+          aria-label={(result ? "Sửa tiến độ " : "Hoàn thành ") + goal.title}
           onClick={() => setUpdating(true)}
         >
-          <span>{goal.isCompleted && <Check size={17} strokeWidth={3} />}</span>
+          <span>
+            {result &&
+              (result.percent === 0 ? (
+                <X size={17} />
+              ) : (
+                <Check size={17} strokeWidth={3} />
+              ))}
+          </span>
         </button>
       )}
       <button className="focus-open" onClick={() => open(goal.id)}>
@@ -78,22 +86,12 @@ function GoalRow({
           >
             {goal.title}
           </strong>
-          <small>
-            {(goal.isCompleted || goal.incompleteReason) &&
-              goalPercent(goal) + "% · "}
-            {caption}
-          </small>
-          {goal.incompleteReason && (
-            <progress
-              max={100}
-              value={goalPercent(goal)}
-              aria-label="Tiến độ"
-            />
-          )}
+          <ResultLabel goal={goal} />
+          <small>{caption}</small>
         </span>
         <ChevronRight size={17} />
       </button>
-      {updating && (
+      {updating && !archived && (
         <ProgressEditor goal={goal} close={() => setUpdating(false)} />
       )}
     </li>
@@ -120,7 +118,7 @@ function GoalDetail({
   refreshing: boolean;
 }) {
   const [updating, setUpdating] = useState(false);
-  const archived = periodLocked(goal.periodKey);
+  const archived = goalLocked(goal.periodKey);
   const pending = useIsMutating({ mutationKey: ["toggle-goal"] }) > 0;
   const big = goal.scope === "long_term";
   const locked =
@@ -130,7 +128,7 @@ function GoalDetail({
     <FocusScreen
       title={big ? "Lộ trình" : "Chi tiết mục tiêu"}
       close={close}
-      busy={updating}
+      busy={updating && !archived}
     >
       <div className="focus-scroll">
         <section className="card focus-stack">
@@ -148,7 +146,17 @@ function GoalDetail({
           </div>
           <h2>{goal.title}</h2>
           <small>{priority(goal)}</small>
-          <strong>Đã đạt {goalPercent(goal)}%</strong>
+          {goalResult(goal) ? (
+            <ResultLabel goal={goal} />
+          ) : (
+            <strong>
+              {goal.scope === "daily"
+                ? archived
+                  ? "Chưa đến ngày"
+                  : "Chưa chấm · Chốt trước 0 giờ"
+                : "Chưa hoàn thành"}
+            </strong>
+          )}
           {goal.incompleteReason && (
             <p className="[overflow-wrap:anywhere]">{goal.incompleteReason}</p>
           )}
@@ -184,8 +192,8 @@ function GoalDetail({
                 max={100}
               />
               <small>
-                {done}/{childrenList.length} {big ? "mốc tháng" : "việc"} đã
-                xong
+                {done}/{childrenList.length}{" "}
+                {big ? "mốc tháng đã xong" : "việc đã có kết quả"}
               </small>
             </>
           )}
@@ -194,12 +202,13 @@ function GoalDetail({
           <section>
             <div className="pocket-heading">
               <h2>{big ? "Các mốc theo tháng" : "Việc theo ngày"}</h2>
-              {!archived && (
-                <button className="pocket-link" onClick={add}>
-                  <Plus size={16} />
-                  {big ? "Thêm mốc" : "Thêm việc"}
-                </button>
-              )}
+              {!archived &&
+                (big || (goal.periodKey ?? "") >= dateKey().slice(0, 7)) && (
+                  <button className="pocket-link" onClick={add}>
+                    <Plus size={16} />
+                    {big ? "Thêm mốc" : "Thêm việc"}
+                  </button>
+                )}
             </div>
             {childrenList.length ? (
               <ul className="pocket-list">
@@ -213,10 +222,7 @@ function GoalDetail({
           </section>
         )}
         {big && !goal.isCompleted && (
-          <GoalReview
-            goal={goal}
-            disabled={pending || refreshing || !goal.steps?.done}
-          />
+          <GoalReview goal={goal} disabled={pending || refreshing} />
         )}
       </div>
       {!archived && (
@@ -226,10 +232,10 @@ function GoalDetail({
           onClick={() => setUpdating(true)}
         >
           {locked ? <LockKeyhole size={18} /> : <Check size={19} />}
-          {goal.isCompleted ? "Sửa tiến độ" : "Hoàn thành mục tiêu"}
+          {goalResult(goal) && !locked ? "Sửa tiến độ" : "Hoàn thành mục tiêu"}
         </button>
       )}
-      {updating && (
+      {updating && !archived && (
         <ProgressEditor
           goal={goal}
           close={() => setUpdating(false)}
@@ -243,6 +249,7 @@ function GoalDetail({
 type Editor = { goal?: Goal; parent?: Goal };
 export default function MobileGoals() {
   const client = useQueryClient();
+  const today = useGoalDay();
   const [scope, setScope] = useState<Scope>("daily");
   const [day, setDay] = useState(() => dateKey());
   const [month, setMonth] = useState(() => dateKey().slice(0, 7));
@@ -252,7 +259,7 @@ export default function MobileGoals() {
   const period =
     scope === "daily" ? day : scope === "monthly" ? month : undefined;
   const query = useGoals(scope === "long_term" ? scope : undefined, period);
-  const archived = periodLocked(period);
+  const archived = !canPlan(period);
   const selected = path.at(-1);
   const detail = useGoals(undefined, selected, !!selected);
   const open = (id: string) =>
@@ -281,9 +288,11 @@ export default function MobileGoals() {
     (g) => g.scope === scope && (!period || g.periodKey === period),
   );
   const done = count(list);
+  const missed = list.filter((g) => goalResult(g)?.missed).length;
+  const daily = scope === "daily";
   const plans = rows.filter((g) => g.scope === "long_term" && !g.isCompleted);
   function group(completed: boolean, title: string) {
-    const group = list.filter((g) => g.isCompleted === completed);
+    const group = list.filter((g) => isClosed(g) === completed);
     if (!group.length) return null;
     return (
       <section>
@@ -334,8 +343,12 @@ export default function MobileGoals() {
         ? dateKey().slice(0, 7)
         : month
       : owner?.periodKey && owner.periodKey !== day.slice(0, 7)
-        ? owner.periodKey + "-01"
-        : day);
+        ? owner.periodKey === dateKey().slice(0, 7)
+          ? dateKey()
+          : owner.periodKey + "-01"
+        : day < dateKey()
+          ? dateKey()
+          : day);
   return (
     <>
       <div className="focus-tabs" role="group" aria-label="Phạm vi mục tiêu">
@@ -348,7 +361,7 @@ export default function MobileGoals() {
               setPicker(false);
             }}
           >
-            {[day === dateKey() ? "Hôm nay" : "Ngày", "Tháng", "Dài hạn"][i]}
+            {[day === today ? "Hôm nay" : "Ngày", "Tháng", "Dài hạn"][i]}
           </button>
         ))}
       </div>
@@ -365,19 +378,28 @@ export default function MobileGoals() {
             title={
               <>
                 <em>
-                  {done}/{list.length}
+                  {done - missed}/{list.length}
                 </em>{" "}
-                đã xong
+                {daily ? "đã chấm" : "đã xong"}
               </>
             }
             subtitle={
               !list.length
                 ? "Chưa có mục tiêu"
-                : done === list.length
-                  ? "Đã xong tất cả"
-                  : "Còn " +
-                    (list.length - done) +
-                    (scope === "daily" ? " việc" : " mục tiêu")
+                : daily
+                  ? "TB " +
+                    averageProgress(list) +
+                    "% · " +
+                    (missed
+                      ? "Bỏ lỡ " + missed + " việc"
+                      : archived || done === list.length
+                        ? "Đã chấm đủ"
+                        : day > today
+                          ? "Chưa đến ngày"
+                          : "Chấm trước 0 giờ")
+                  : done === list.length
+                    ? "Đã xong tất cả"
+                    : "Còn " + (list.length - done) + " mục tiêu"
             }
             progress={averageProgress(list)}
           />
@@ -415,13 +437,18 @@ export default function MobileGoals() {
           {group(
             false,
             scope === "daily"
-              ? "Cần làm"
+              ? day > dateKey()
+                ? "Đã lên kế hoạch"
+                : "Chưa chấm"
               : scope === "monthly"
                 ? "Mốc cần đạt"
                 : "Đang theo dõi",
           )}
-          {group(true, "Đã xong")}
+          {group(true, daily ? "Đã có kết quả" : "Đã xong")}
           {archived && <p className="card">Kỳ đã khóa · Chỉ xem mục tiêu</p>}
+          {daily && day > dateKey() && (
+            <p className="card">Chỉ sửa và chấm vào ngày thực hiện.</p>
+          )}
           {!archived && !list.length && (
             <p className="card">Chọn “Thêm mục tiêu” để bắt đầu.</p>
           )}

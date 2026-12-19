@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "../../lib/api";
 import { refreshResources } from "../../lib/data";
+import { goalPercent, goalResult } from "./outcome";
+import { notify } from "../../components/ui";
 
 export type Scope = "daily" | "monthly" | "long_term";
 export interface Goal {
@@ -38,8 +40,6 @@ export function useGoals(scope?: Scope, period?: string, enabled = true) {
   });
   return query;
 }
-export const goalPercent = (goal: Goal) =>
-  goal.isCompleted ? 100 : (goal.completionPercent ?? 0);
 export const averageProgress = (rows: Goal[]) =>
   rows.length
     ? Math.round(
@@ -67,6 +67,8 @@ export function useToggle(goal: Goal) {
         client.cancelQueries({ queryKey: goalTreeKey }),
       ]),
     onSuccess: (confirmed) => {
+      const result = goalResult(confirmed);
+      if (result) notify("Đã lưu " + result.label, { dismissOnAction: true });
       client.setQueriesData<Goal[]>({ queryKey: goalTreeKey }, (rows) =>
         rows?.map((row) => (row.id === goal.id ? confirmed : row)),
       );

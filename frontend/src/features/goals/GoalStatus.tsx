@@ -1,8 +1,32 @@
-import { Check, Circle, LockKeyhole } from "lucide-react";
+import { Check, Circle, LockKeyhole, Pencil } from "lucide-react";
 import { useState } from "react";
-import { type Goal, useToggle, goalPercent, averageProgress } from "./data";
+import { type Goal, useToggle, averageProgress } from "./data";
 import { AdaptiveDialog, Button, ErrorText } from "../../components/ui";
-import { periodLocked } from "../../lib/format";
+import { goalLocked, goalPercent, grade, goalResult } from "./outcome";
+
+export function ResultLabel({ goal }: { goal: Goal }) {
+  const result = goalResult(goal);
+  if (!result) return null;
+  return (
+    <span
+      className={
+        "block text-sm font-semibold " +
+        (result.percent === 0
+          ? "text-rose-700"
+          : result.percent < 50
+            ? "text-amber-800"
+            : "text-emerald-800")
+      }
+    >
+      {result.label}
+      {result.missed && (
+        <span className="block text-xs font-normal text-slate-600">
+          Bỏ lỡ đánh giá
+        </span>
+      )}
+    </span>
+  );
+}
 
 export function ProgressEditor({
   goal,
@@ -21,12 +45,12 @@ export function ProgressEditor({
   );
   const [reason, setReason] = useState(goal.incompleteReason ?? "");
   const value = Number(input);
-  const valid =
+  const inRange =
     input !== "" &&
     Number.isInteger(value) &&
     value >= 0 &&
-    value <= 100 &&
-    (value === 100 ? !gated : !!reason.trim());
+    value <= (gated ? 99 : 100);
+  const valid = inRange && (value === 100 || !!reason.trim());
   return (
     <AdaptiveDialog
       title="Cập nhật tiến độ"
@@ -82,6 +106,14 @@ export function ProgressEditor({
               </button>
             ))}
           </div>
+          <strong
+            aria-live="polite"
+            className={value === 0 ? "text-rose-700" : "text-teal-800"}
+          >
+            {inRange
+              ? grade(value)
+              : "Nhập từ 0 đến " + (gated ? 99 : 100) + "%"}
+          </strong>
           {gated && <small>Cần AI xác nhận đủ căn cứ để chọn 100%.</small>}
           {value < 100 && (
             <label>
@@ -108,18 +140,28 @@ export function ProgressEditor({
 
 export function GoalStatus({ goal }: { goal: Goal }) {
   const [open, setOpen] = useState(false);
-  const archived = periodLocked(goal.periodKey);
+  const archived = goalLocked(goal.periodKey);
+  const result = goalResult(goal);
   const locked =
     goal.scope === "long_term" && !goal.isCompleted && !goal.review?.ready;
-  const Icon = goal.isCompleted ? Check : locked ? LockKeyhole : Circle;
+  const Icon = goal.isCompleted
+    ? Check
+    : locked
+      ? LockKeyhole
+      : result
+        ? Pencil
+        : Circle;
   return (
     <div className="min-w-0">
-      {archived ? (
-        <strong>{goalPercent(goal)}%</strong>
-      ) : (
+      {result && <ResultLabel goal={goal} />}
+      {archived && !result && (
+        <small>
+          {goal.scope === "daily" ? "Chưa đến ngày" : "Chưa hoàn thành"}
+        </small>
+      )}
+      {!archived && (
         <button
           type="button"
-          aria-pressed={goal.isCompleted}
           disabled={locked}
           aria-label={"Đổi trạng thái " + goal.title}
           className={
@@ -131,13 +173,7 @@ export function GoalStatus({ goal }: { goal: Goal }) {
           onClick={() => setOpen(true)}
         >
           <Icon size={16} />
-          {goal.isCompleted
-            ? "Đã xong · 100%"
-            : goal.scope === "long_term"
-              ? "Hoàn thành"
-              : goal.incompleteReason
-                ? goalPercent(goal) + "% · Cập nhật"
-                : "Hoàn thành"}
+          {result && !locked ? "Sửa tiến độ" : "Hoàn thành"}
         </button>
       )}
       {locked && (
@@ -146,10 +182,11 @@ export function GoalStatus({ goal }: { goal: Goal }) {
           onClick={() => setOpen(true)}
         >
           Cập nhật tiến độ
-          {goal.incompleteReason ? " · " + goalPercent(goal) + "%" : ""}
         </button>
       )}
-      {open && <ProgressEditor goal={goal} close={() => setOpen(false)} />}
+      {open && !archived && (
+        <ProgressEditor goal={goal} close={() => setOpen(false)} />
+      )}
     </div>
   );
 }
@@ -160,6 +197,7 @@ export function GoalProgress({ rows }: { rows: Goal[] }) {
       total={rows.length}
       percent={averageProgress(rows)}
       completed={rows.filter((g) => g.isCompleted).length}
+      rated={rows.filter((g) => !!goalResult(g)).length}
     />
   );
 }
@@ -167,16 +205,35 @@ export function GoalProgress({ rows }: { rows: Goal[] }) {
 export function GoalCounts({
   total,
   completed,
+  rated,
+  missed = 0,
   percent = total ? Math.round((completed * 100) / total) : 0,
 }: {
   total: number;
   completed: number;
+  rated?: number;
+  missed?: number;
   percent?: number;
 }) {
   return (
     <div className="space-y-1 text-sm text-slate-600">
       <p>
-        Hoàn thành {completed}/{total} mục tiêu · {percent}%
+        {rated === undefined
+          ? "Hoàn thành " +
+            completed +
+            "/" +
+            total +
+            " mục tiêu · " +
+            percent +
+            "%"
+          : "Đã chấm " +
+            rated +
+            "/" +
+            total +
+            (missed ? " · Bỏ lỡ " + missed : "") +
+            " · TB " +
+            percent +
+            "%"}
       </p>
       <progress
         aria-label="Tiến độ mục tiêu"

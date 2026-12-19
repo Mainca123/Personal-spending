@@ -1,12 +1,16 @@
 import { Link } from "react-router-dom";
-import { dateKey } from "../../../lib/format";
+import { useGoalDay } from "../../../lib/data";
 import { GoalProgress, GoalStatus } from "../../goals/GoalStatus";
 import { useGoals } from "../../goals/data";
+import { isClosed } from "../../goals/outcome";
 
 export function TodayGoalsWidget() {
-  const goals = useGoals("daily", dateKey());
+  const goals = useGoals("daily", useGoalDay());
   const top = [...(goals.data ?? [])]
-    .sort((a, b) => a.priority - b.priority)
+    .sort(
+      (a, b) =>
+        Number(isClosed(a)) - Number(isClosed(b)) || a.priority - b.priority,
+    )
     .slice(0, 4);
   return (
     <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">

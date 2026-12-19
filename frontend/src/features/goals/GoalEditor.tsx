@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { FocusScreen } from "../../components/MobileFocus";
 import { dateKey } from "./period";
-import { firstOpenMonth, periodLocked } from "../../lib/format";
+import { firstOpenMonth } from "../../lib/format";
+import { canPlan, goalLocked } from "./outcome";
 import { X } from "lucide-react";
 import { apiClient } from "../../lib/api";
 import { upsertById, useWrite } from "../../lib/data";
@@ -91,6 +92,7 @@ export function GoalEditor({
   const field =
     "min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2";
   const busy = save.isPending || mobile?.deleting;
+  const writable = goal ? !goalLocked(period) : canPlan(period);
   const wrap = (body: React.ReactNode) =>
     mobile ? (
       <FocusScreen
@@ -118,7 +120,7 @@ export function GoalEditor({
       className={mobile ? "focus-form" : "grid gap-3"}
       onSubmit={(e) => {
         e.preventDefault();
-        if (title.trim() && !busy && !periodLocked(period)) save.mutate();
+        if (title.trim() && !busy && writable) save.mutate();
       }}
     >
       {mobile ? (
@@ -142,7 +144,7 @@ export function GoalEditor({
                         ? when.slice(0, 7)
                         : when.length === 10
                           ? when
-                          : when === dateKey().slice(0, 7)
+                          : when <= dateKey().slice(0, 7)
                             ? dateKey()
                             : when + "-01",
                     );
@@ -197,7 +199,13 @@ export function GoalEditor({
             type={scope === "monthly" ? "month" : "date"}
             value={when}
             required
-            min={lockedMonth ? lockedMonth + "-01" : firstOpenMonth() + (scope === "daily" ? "-01" : "")}
+            min={
+              scope === "monthly"
+                ? firstOpenMonth()
+                : lockedMonth && lockedMonth > dateKey().slice(0, 7)
+                  ? lockedMonth + "-01"
+                  : dateKey()
+            }
             max={
               lockedMonth
                 ? new Date(
@@ -284,11 +292,11 @@ export function GoalEditor({
             ? "btn primary focus-submit"
             : "min-h-11 rounded-lg bg-teal-700 text-white disabled:opacity-50"
         }
-        disabled={busy || !title.trim()}
+        disabled={busy || !title.trim() || !writable}
       >
         {save.isPending ? "Đang lưu…" : "Lưu mục tiêu"}
       </button>
-      {mobile?.onDelete && (
+      {mobile?.onDelete && writable && (
         <button
           type="button"
           className="btn danger"

@@ -216,6 +216,15 @@
     border: none;
     color: white;
   }
+  .focus-check[data-failed="true"] span {
+    background: #ffe4e6;
+    color: #be123c;
+  }
+  .mobile:has(.focus-dock) ~ .toast {
+    width: max-content;
+    bottom: calc(151px + env(safe-area-inset-bottom));
+    font-size: 14px;
+  }
   .focus-open {
     display: flex;
     text-align: left;

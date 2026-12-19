@@ -89,16 +89,26 @@ export const BottomSheet = (p: DialogProps) => <Dialog {...p} sheet />;
 export function AdaptiveDialog(p: DialogProps) {
   return useDeviceType().mobile ? <BottomSheet {...p} /> : <Modal {...p} />;
 }
-const useNotice = create(() => ({ message: "", seq: 0 }));
-export function notify(message: string) {
-  useNotice.setState((s) => ({ message, seq: s.seq + 1 }));
+const useNotice = create(() => ({ message: "", seq: 0, dismissOnAction: false }));
+export function notify(message: string, { dismissOnAction = false } = {}) {
+  useNotice.setState((s) => ({ message, seq: s.seq + 1, dismissOnAction }));
 }
 export function Toast() {
-  const { message, seq } = useNotice();
+  const { message, seq, dismissOnAction } = useNotice();
   useEffect(() => {
-    const timer = setTimeout(() => useNotice.setState({ message: "" }), 4500);
-    return () => clearTimeout(timer);
-  }, [seq]);
+    if (!message) return;
+    const hide = () => useNotice.setState({ message: "" });
+    const timer = setTimeout(hide, 4500);
+    if (dismissOnAction) {
+      window.addEventListener("pointerdown", hide);
+      window.addEventListener("keydown", hide);
+    }
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("pointerdown", hide);
+      window.removeEventListener("keydown", hide);
+    };
+  }, [seq, message, dismissOnAction]);
   return (
     <div role="status" className={message ? "toast" : ""}>
       {message}

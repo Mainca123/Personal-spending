@@ -249,6 +249,8 @@ async function smoke() {
       );
       assert.deepEqual(summary.daily, {
         total: 1,
+        rated: 1,
+        missed: 0,
         completed: Number(isCompleted),
         percent: isCompleted ? 100 : 0,
       });

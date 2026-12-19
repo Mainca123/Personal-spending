@@ -24,7 +24,9 @@ function DesktopDashboard() {
   const goals = useGoalSummary(month),
     reflection = useTodayReflection();
   const recent = useData<Transaction[]>(
-    "/transactions?month=" + month + "&direction=out&limit=5&includeTotal=false",
+    "/transactions?month=" +
+      month +
+      "&direction=out&limit=5&includeTotal=false",
   );
   const cats = useData<Category[]>("/categories");
   const daily = goals.data?.daily;
@@ -61,7 +63,10 @@ function DesktopDashboard() {
             <span>
               {daily
                 ? daily.total
-                  ? daily.completed + " / " + daily.total + " đã xong"
+                  ? (daily.rated ?? daily.completed) +
+                    " / " +
+                    daily.total +
+                    " đã chấm"
                   : "Thêm mục tiêu"
                 : "—"}
             </span>

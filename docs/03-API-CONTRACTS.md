@@ -157,7 +157,7 @@ export interface DashboardStats {
 | Method | Endpoint | Body / Query | Response `data` |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/goals` | `?scope=long_term\|monthly\|daily&periodKey=YYYY-MM\|YYYY-MM-DD` | `Goal[]` |
-| `GET` | `/goals/summary` | `?date=YYYY-MM-DD&month=YYYY-MM` | `daily`, `monthly` và `longTerm` có `total`, `completed`, `percent` (tiến độ trung bình) |
+| `GET` | `/goals/summary` | `?date=YYYY-MM-DD&month=YYYY-MM` | `daily`, `monthly` và `longTerm` có `total`, `completed`, `percent` (tiến độ trung bình). `daily` có thêm `rated` và `missed` |
 | `POST` | `/goals` | `{ scope, periodKey?, parentId?, title, note?, priority? }` | `Goal` |
 | `PATCH` | `/goals/:id` | `{ title?, note?, priority?, periodKey?, parentId? }` | `Goal` |
 | `PATCH` | `/goals/:id/toggle` | `{ completionPercent, incompleteReason? }` hoặc `{ isCompleted: true }` | `Goal` |
@@ -165,7 +165,11 @@ export interface DashboardStats {
 
 Tiến độ là số nguyên 0–100. Khi cập nhật dưới 100%, cần ghi lý do từ 1 đến 500 ký tự. Chỉ mức 100% tính là đã xong và xóa lý do cũ. Mục tiêu dài hạn vẫn cần đánh giá AI hợp lệ để đạt 100%.
 
-Theo múi giờ ứng dụng, khoản chi và mục tiêu ngày/tháng trước tháng liền trước chỉ được đọc (`403 PERIOD_LOCKED`). Nhật ký chỉ ghi được cho hôm nay (`403 JOURNAL_LOCKED`). Mục tiêu dài hạn không gắn kỳ.
+Mục tiêu ngày đã chấm (`rated`) khi đạt 100% hoặc có lý do, kể cả 0%. Chưa chấm khi hết ngày được tính là bỏ lỡ (`missed`), 0% và không đạt. Trạng thái này suy ra từ ngày thực hiện, không cần tác vụ ghi dữ liệu lúc nửa đêm. Email chỉ nhắc mục tiêu hôm nay chưa chấm theo lịch người dùng đã bật.
+
+Mức đánh giá gồm 0% không đạt, 1–49% có hoàn thành, 50–74% hoàn thành khá, 75–99% hoàn thành tốt và 100% hoàn thành xuất sắc.
+
+Theo múi giờ ứng dụng, có thể tạo trước mục tiêu ngày nhưng chỉ sửa, chấm và xóa trong ngày thực hiện. Không được tạo lùi ngày. Khoản chi và mục tiêu tháng trước tháng liền trước chỉ được đọc (`403 PERIOD_LOCKED`). Nhật ký chỉ ghi được cho hôm nay (`403 JOURNAL_LOCKED`). Mục tiêu dài hạn không gắn kỳ.
 
 Khi gọi `GET /transactions` với `month`, `direction=out` và phân trang có đếm tổng, `meta.dailyTotals` chứa tổng chi đã xác nhận theo ngày YYYY-MM-DD sau lọc và trước phân trang.
 

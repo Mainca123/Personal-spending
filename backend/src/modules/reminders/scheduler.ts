@@ -4,7 +4,13 @@ import { ApiError } from "../../utils/api.js";
 import { analyze, reportCache } from "../advice/analysis.js";
 import { aiAvailable, ask, comment } from "../advice/ai.js";
 import { spending } from "../advice/index.js";
-import { goalIndex, loadGoals, tree } from "../advice/goals.js";
+import {
+  goalIndex,
+  loadGoals,
+  tree,
+  dailyOutcome,
+  coaching,
+} from "../advice/goals.js";
 import { deliver, mailAvailable } from "./index.js";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -21,14 +27,18 @@ async function openItems(user: string, day: string) {
     rows: [row],
   } = await pool.query(
     `SELECT
- (SELECT count(*)::int FROM goals WHERE user_id=$1 AND scope='daily' AND period_key=$2 AND NOT is_completed) goals,
+ (SELECT count(*)::int FROM goals WHERE user_id=$1 AND scope='daily' AND period_key=$2 AND NOT is_completed AND incomplete_reason IS NULL) goals,
  (SELECT count(*)::int FROM transactions WHERE user_id=$1 AND status='pending' AND (created_at AT TIME ZONE $3)::date=$2::text::date) payments,
  EXISTS(SELECT FROM daily_reflections WHERE user_id=$1 AND log_date=$2::text::date AND type='good') good,
  EXISTS(SELECT FROM daily_reflections WHERE user_id=$1 AND log_date=$2::text::date AND type='bad') bad`,
     [user, day, env.APP_TIMEZONE],
   );
   return [
-    row.goals && row.goals + " mục tiêu hôm nay chưa hoàn thành",
+    row.goals &&
+      row.goals +
+        " mục tiêu chưa chấm. Chốt kết quả trước 0 giờ, nếu bỏ lỡ sẽ tính 0% (Không đạt) và khóa chỉnh sửa.\n" +
+        env.FRONTEND_URL[0] +
+        "/goals",
     row.payments && row.payments + " giao dịch chờ xác nhận",
     !row.good && "Ghi một việc tốt",
     !row.bad && "Ghi một điều cần cải thiện",
@@ -42,7 +52,12 @@ async function digest(user: string, day: string) {
   ]);
   const index = goalIndex(all);
   const goals = all
-    .filter((g) => g.scope === "long_term" || g.periodKey?.startsWith(period))
+    .filter(
+      (g) =>
+        g.scope === "long_term" ||
+        (g.periodKey?.startsWith(period) && g.periodKey <= day),
+    )
+    .sort((a, b) => (b.periodKey ?? day).localeCompare(a.periodKey ?? day))
     .slice(0, 80)
     .map((g) => {
       const branch = g.scope === "long_term" ? tree(index, g.id) : null;
@@ -51,6 +66,7 @@ async function digest(user: string, day: string) {
         period: g.periodKey,
         scope: g.scope,
         done: g.isCompleted,
+        outcome: dailyOutcome(g, day),
         completionPercent: g.completionPercent,
         parent: g.parentId ? index.byId.get(g.parentId)?.title : undefined,
         ...(branch && {
@@ -62,8 +78,9 @@ async function digest(user: string, day: string) {
   const facts = { spending: finance.summary, goals };
   const report = await analyze(user, reportCache(user, "digest", facts), () =>
     ask(
-      'Viết email bằng tiếng Việt. Chỉ dựa trên chi tiêu VND và tiến độ mục tiêu. Mỗi phần chọn một việc cần làm ngay, có con số hoặc kết quả đo được. Ưu tiên cắt khoản vượt trần và giải quyết bước đang cản mục tiêu lớn. Không kể lại số liệu. Nếu thiếu dữ liệu, chỉ rõ việc cần bổ sung. JSON {"expenses":"...","goals":"..."}',
-      facts,
+      coaching +
+        ' Viết email tiếng Việt. Với chi tiêu, chọn đúng một hành động theo số liệu VND và hạn mức. Với mục tiêu, ưu tiên một việc hôm nay chưa chấm hoặc bước cản mục tiêu lớn. Nếu thiếu dữ liệu, nêu việc cần bổ sung. JSON {"expenses":"...","goals":"..."}',
+      { ...facts, today: day },
       z.strictObject({ expenses: comment, goals: comment }),
     ),
   );
@@ -87,8 +104,13 @@ type Job = {
 // Only log the stage and a stable code. Database errors can include the mail payload.
 function failureCode(error: unknown) {
   if (error instanceof ApiError) return error.code;
-  if (error instanceof Error && "code" in error && typeof error.code === "string" &&
-      /^[A-Z0-9_]{5,32}$/.test(error.code)) return error.code;
+  if (
+    error instanceof Error &&
+    "code" in error &&
+    typeof error.code === "string" &&
+    /^[A-Z0-9_]{5,32}$/.test(error.code)
+  )
+    return error.code;
   return "UNKNOWN";
 }
 async function processJob(job: Job) {
@@ -181,7 +203,8 @@ export function startReminders() {
         })
         .catch((error) => {
           const code = failureCode(error);
-          if (code !== lastFailure) console.warn("Reminder scheduler unavailable", code);
+          if (code !== lastFailure)
+            console.warn("Reminder scheduler unavailable", code);
           lastFailure = code;
         })
         .finally(() => {

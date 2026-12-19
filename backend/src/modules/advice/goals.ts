@@ -8,6 +8,17 @@ import { analyze } from "./analysis.js";
 import { ask, comment } from "./ai.js";
 
 type Goal = typeof goals.$inferSelect;
+export function dailyOutcome(g: Goal, day: string) {
+  if (g.scope !== "daily" || !g.periodKey) return undefined;
+  if (g.isCompleted || g.incompleteReason !== null) return "rated";
+  if (g.periodKey < day) return "missed";
+  return g.periodKey === day ? "pending" : "planned";
+}
+export const coaching =
+  "Nói như huấn luyện viên thẳng thắn. Chỉ ra khoảng cách giữa cam kết và kết quả bằng một dữ kiện cụ thể. " +
+  "Thách người dùng làm một bước vừa sức, nêu hạn và cách kiểm chứng. Ví dụ nếu còn thiếu 4 trang, hãy đọc 4 trang trước khi ngủ và ghi lại một ý. " +
+  "Tránh khẩu hiệu, mắng mỏ, suy đoán động cơ. rated là đã chấm theo %, missed là bỏ lỡ chấm nên tính 0% và đã khóa, chưa biết thực tế đã làm gì. " +
+  "Không yêu cầu sửa ngày cũ, không coi pending (chưa chấm hôm nay) hay planned (chưa đến ngày) là thất bại.";
 const evaluation = z.strictObject({
   progress: z.number().int().min(0).max(100),
   ready: z.boolean(),
@@ -45,7 +56,11 @@ export function goalIndex(rows: Goal[]) {
     }
   return { byId, children };
 }
-export function tree(index: ReturnType<typeof goalIndex>, id: string) {
+export function tree(
+  index: ReturnType<typeof goalIndex>,
+  id: string,
+  day = today(),
+) {
   const candidate = index.byId.get(id);
   const root = required(
     candidate?.scope === "long_term" ? candidate : undefined,
@@ -59,7 +74,15 @@ export function tree(index: ReturnType<typeof goalIndex>, id: string) {
     steps,
     done: steps.filter((g) => g.isCompleted).length,
     get fingerprint() {
-      return createHash("sha256").update(JSON.stringify(branch)).digest("hex");
+      // A pending step can expire without a database write. Avoid invalidating
+      // unrelated plans just because the calendar advanced.
+      const hash = createHash("sha256").update(JSON.stringify(branch));
+      for (const g of steps) {
+        const outcome = dailyOutcome(g, day);
+        if (outcome === "missed" || outcome === "planned")
+          hash.update(outcome + g.id);
+      }
+      return hash.digest("hex");
     },
   };
 }
@@ -91,7 +114,12 @@ export async function withReviews(
       ...g,
       milestones: {
         total: months.length,
-        percent: months.length ? Math.round(months.reduce((sum, m) => sum + m.completionPercent, 0) / months.length) : 0,
+        percent: months.length
+          ? Math.round(
+              months.reduce((sum, m) => sum + m.completionPercent, 0) /
+                months.length,
+            )
+          : 0,
         completed: months.filter((child) => child.isCompleted).length,
       },
       steps: { done: t.done, total: t.steps.length },
@@ -147,7 +175,8 @@ export async function longTermGoals(user: string) {
   );
 }
 export async function reviewGoal(user: string, id: string) {
-  const t = tree(goalIndex(await loadGoals(user, db, id)), id);
+  const day = today();
+  const t = tree(goalIndex(await loadGoals(user, db, id)), id, day);
   const fingerprint = t.fingerprint;
   const evidence = (g: Goal) => ({
     title: g.title,
@@ -155,6 +184,7 @@ export async function reviewGoal(user: string, id: string) {
     period: g.periodKey,
     scope: g.scope,
     done: g.isCompleted,
+    outcome: dailyOutcome(g, day),
     completionPercent: g.completionPercent,
     incompleteReason: g.incompleteReason,
     completed: g.completedAt,
@@ -182,9 +212,10 @@ export async function reviewGoal(user: string, id: string) {
     },
     async () => {
       const result = await ask(
-        'Đánh giá mục tiêu dài hạn theo kết quả thực tế và mức liên quan của từng bước tháng, ngày. Chỉ cho ready=true khi bằng chứng đã đủ để kết luận đạt mục tiêu lớn, không dựa vào số ô đã tích đơn thuần. Bước không liên quan hoặc thiếu bằng chứng thì chưa đạt. Nói thẳng điểm nghẽn lớn nhất hoặc bằng chứng quyết định. Ra một yêu cầu làm ngay có kết quả đo được để đạt mục tiêu, không lặp lại tiến độ, không động viên chung chung. Nếu đã đạt, chỉ cách kiểm chứng hoặc duy trì. JSON {"progress":số nguyên 0-100,"ready":boolean,"reason":"lý do","nextStep":"bước tiếp theo"}.',
+        coaching +
+          ' Đánh giá mục tiêu dài hạn theo kết quả từng bước ngày, tháng và lý do chưa đạt. Chỉ cho ready=true khi có ít nhất một bước đạt 100% và bằng chứng liên quan đủ để kết luận đạt mục tiêu lớn. Nếu đã đạt, chỉ cách kiểm chứng hoặc duy trì. JSON {"progress":số nguyên 0-100,"ready":boolean,"reason":"điểm nghẽn hoặc bằng chứng quyết định","nextStep":"thử thách cụ thể"}.',
         {
-          today: today(),
+          today: day,
           goal: evidence(t.root),
           total: t.steps.length,
           done: t.done,
@@ -197,9 +228,15 @@ export async function reviewGoal(user: string, id: string) {
         evaluation,
       );
       if (!t.done) {
+        if (result.ready) {
+          result.reason =
+            "Chưa có bước nào đạt 100%. Bạn cần một kết quả cụ thể để chứng minh đã đạt mục tiêu lớn.";
+          result.nextStep =
+            "Chọn một bước nhỏ có thể làm trong 15 phút hôm nay và ghi lại kết quả ngay khi làm xong.";
+        }
         result.ready = false;
         if (!t.steps.some((g) => g.completionPercent > 0)) result.progress = 0;
-        result.reason = "Chưa có mục tiêu con nào được đánh dấu hoàn thành.";
+        else result.progress = Math.min(99, result.progress);
       }
       return result;
     },

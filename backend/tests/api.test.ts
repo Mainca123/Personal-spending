@@ -597,7 +597,7 @@ it("scopes goal hierarchy and summary to the owner and selected period", async (
   expect(await data("PATCH",path,{completionPercent:65,incompleteReason:"  Chưa đủ thời gian  "}))
     .toMatchObject({completionPercent:65,incompleteReason:"Chưa đủ thời gian",isCompleted:false,completedAt:null});
   expect((await data("GET", "/goals/summary?date=2026-12-08")).daily)
-    .toMatchObject({completed:0,percent:65});
+    .toMatchObject({completed:0,percent:65,rated:1,missed:0});
   expect(
     (
       await data("PATCH", "/goals/" + child.id + "/toggle", {
@@ -606,7 +606,7 @@ it("scopes goal hierarchy and summary to the owner and selected period", async (
     ).completedAt,
   ).toBeTruthy();
   expect(await data("GET", "/goals/summary?date=2026-12-08")).toEqual({
-    daily: { completed: 1, total: 1, percent:100 },
+    daily: { completed: 1, total: 1, percent:100, rated:1, missed:0 },
     monthly: { completed: 0, total: 0, percent:0 },
     longTerm: { completed: 0, total: 1, percent:0 },
   });
@@ -1447,7 +1447,66 @@ it("locks old months on both sides of edits and totals filtered days across page
   await blocked("DELETE","/banks/accounts/"+account);
 });
 
+it("closes unrated daily goals at midnight without overwriting explicit zeroes or partial scores", async () => {
+  const setDay = await calendarOn("2036-01-31");
+  const parent = await data("POST", "/goals", { scope:"monthly", periodKey:"2036-01", title:"Tháng 1" }, other);
+  const values = {scope:"daily",periodKey:"2036-01-31",parentId:parent.id,title:"Đọc sách"};
+  const goal = await data("POST","/goals",values,other);
+  const zero = await data("POST","/goals",values,other);
+  const partial = await data("POST","/goals",values,other);
+  const tomorrow = await data("POST","/goals",{...values,periodKey:"2036-02-01",parentId:null},other);
+  const summary = async () => (await data("GET","/goals/summary?date=2036-01-31",undefined,other)).daily;
+  const score = (id:string, completionPercent:number) => data("PATCH","/goals/"+id+"/toggle",
+    {completionPercent,incompleteReason:"Bận"},other);
+  expect((await call("PATCH","/goals/"+tomorrow.id+"/toggle",{isCompleted:true},other)).statusCode).toBe(403);
+  await score(zero.id,0);
+  await score(partial.id,60);
+  expect(await summary()).toEqual({total:3,completed:0,rated:2,missed:0,percent:20});
+  setDay("2036-02-01");
+  expect(await summary()).toEqual({total:3,completed:0,rated:2,missed:1,percent:20});
+  for (const id of [goal.id,zero.id,partial.id]) {
+    const path = "/goals/"+id;
+    expect((await call("PATCH",path,{periodKey:"2036-02-01"},other)).statusCode).toBe(403);
+    expect((await call("PATCH",path+"/toggle",{isCompleted:true},other)).statusCode).toBe(403);
+    expect((await call("DELETE",path,undefined,other)).statusCode).toBe(403);
+  }
+  expect((await call("DELETE","/goals/"+parent.id,undefined,other)).statusCode).toBe(403);
+  expect((await call("POST","/goals",values,other)).statusCode).toBe(403);
+  expect((await call("PATCH","/goals/"+tomorrow.id,{periodKey:values.periodKey},other)).statusCode).toBe(403);
+  await score(tomorrow.id,75);
+});
+
+it("refreshes goal evidence only when an unrated day expires and keeps specific coaching", async () => {
+  const setDay = await calendarOn("2036-12-31");
+  const { env } = await import("../src/config/env.js");
+  const old = env.NINE_ROUTER_MODEL;
+  env.NINE_ROUTER_MODEL = "fixture";
+  const outcomes: string[] = [];
+  const result = {progress:0, ready:false, reason:"Thiếu kết quả đọc sách", nextStep:"Đọc 3 trang trước 21 giờ rồi ghi lại một ý."};
+  const ai = vi.spyOn(globalThis,"fetch").mockImplementation(async (_,init) => {
+    const input = JSON.parse(JSON.parse(String(init?.body)).messages[1].content);
+    outcomes.push(input.steps[0].outcome);
+    return Response.json({choices:[{message:{content:JSON.stringify(result)}}]});
+  });
+  try {
+    const plan = await data("POST","/goals",{scope:"long_term",title:"Đọc hết sách"},other);
+    await data("POST","/goals",{scope:"daily",periodKey:"2036-12-31",parentId:plan.id,title:"Đọc 3 trang"},other);
+    const review = () => data("POST","/goals/"+plan.id+"/review",{},other);
+    expect(await review()).toMatchObject(result);
+    expect((await review()).unchanged).toBe(true);
+    setDay("2037-01-01");
+    expect((await review()).unchanged).toBe(false);
+    setDay("2037-01-02");
+    expect((await review()).unchanged).toBe(true);
+    expect(outcomes).toEqual(["pending","missed"]);
+  } finally {
+    ai.mockRestore();
+    env.NINE_ROUTER_MODEL = old;
+  }
+});
+
 it("requires a current positive review and evidence from the owner's linked goals", async () => {
+  await calendarOn("2037-04-01");
   const { env } = await import("../src/config/env.js");
   const old = env.NINE_ROUTER_MODEL;
   env.NINE_ROUTER_MODEL = "fixture";
@@ -1819,11 +1878,21 @@ it("verifies reminder opt-in, skips completed days and sends once across competi
     expect(mail).toHaveLength(6);
     expect(mail[5].text).toContain("1 mục tiêu");
     expect(mail[5].text).not.toContain("Gợi ý AI");
+    expect(mail[5].text).toContain("0% (Không đạt)");
+    expect(mail[5].text).toContain("/goals");
+    for (const completionPercent of [45,0,100]) {
+      await data("PATCH","/goals/"+task.id+"/toggle",{completionPercent,incompleteReason:"Bận"},auth);
+      await due();
+      await runReminders();
+      expect(mail).toHaveLength(6);
+    }
+    const pending = await data("POST","/goals",{scope:"daily",periodKey:today(),title:"Đọc sách"},auth);
     await set({ enabled: false });
     await due();
     await runReminders();
     expect(mail).toHaveLength(6);
     await data("DELETE", "/goals/" + task.id, undefined, auth);
+    await data("DELETE", "/goals/" + pending.id, undefined, auth);
   } finally {
     api.mockRestore();
     Object.assign(env, old);

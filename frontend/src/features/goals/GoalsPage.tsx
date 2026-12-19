@@ -17,7 +17,7 @@ import { GoalEditor } from "./GoalEditor";
 import { GoalReview } from "./GoalReview";
 import { GoalCounts, GoalStatus } from "./GoalStatus";
 import { dateKey, PeriodPicker } from "./period";
-import { periodLocked } from "../../lib/format";
+import { canPlan, goalLocked, isClosed } from "./outcome";
 
 const scopes: Scope[] = ["daily", "monthly", "long_term"];
 const names = {
@@ -37,7 +37,7 @@ function GoalColumn({
   period?: string;
 }) {
   const query = useGoals(scope, period);
-  const locked = periodLocked(period);
+  const locked = goalLocked(period);
   const client = useQueryClient();
   const [filter, setFilter] = useState("all");
   const [editor, setEditor] = useState<Goal | "new" | null>(null);
@@ -52,7 +52,7 @@ function GoalColumn({
   );
   const rows = query.data ?? [];
   const visible = rows.filter(
-    (g) => filter === "all" || g.isCompleted === (filter === "done"),
+    (g) => filter === "all" || isClosed(g) === (filter === "done"),
   );
   return (
     <div className="space-y-4">
@@ -65,17 +65,27 @@ function GoalColumn({
           onChange={(e) => setFilter(e.target.value)}
         >
           <option value="all">Tất cả</option>
-          <option value="open">Chưa xong</option>
-          <option value="done">Đã xong</option>
+          <option value="open">
+            {scope === "daily" ? "Chưa chấm" : "Chưa xong"}
+          </option>
+          <option value="done">
+            {scope === "daily" ? "Đã có kết quả" : "Đã xong"}
+          </option>
         </select>
-        {!locked && (
+        {canPlan(period) && (
           <button className="btn primary" onClick={() => setEditor("new")}>
             <Plus size={16} />
             Thêm mục tiêu
           </button>
         )}
       </div>
-      {locked && <p className="muted">Kỳ đã khóa · Chỉ xem mục tiêu</p>}
+      {locked && (
+        <p className="muted">
+          {canPlan(period)
+            ? "Có thể thêm kế hoạch. Chỉ sửa và chấm vào ngày thực hiện."
+            : "Kỳ đã khóa · Chỉ xem mục tiêu"}
+        </p>
+      )}
       {query.isPending ? (
         <p>Đang tải mục tiêu…</p>
       ) : query.isError ? (
@@ -109,7 +119,7 @@ function GoalColumn({
                     </h3>
                     {g.incompleteReason && (
                       <p className="text-sm text-slate-600 [overflow-wrap:anywhere]">
-                        {g.completionPercent}% · {g.incompleteReason}
+                        {g.incompleteReason}
                       </p>
                     )}
                     {g.note && (
@@ -161,7 +171,7 @@ function GoalColumn({
         </>
       )}
       {remove.isError && <p role="alert">{remove.error.message}</p>}
-      {editor && (
+      {editor && (editor === "new" ? canPlan(period) : !locked) && (
         <GoalEditor
           goal={editor === "new" ? undefined : editor}
           scope={scope}

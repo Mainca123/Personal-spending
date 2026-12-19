@@ -105,7 +105,9 @@ export default function MobileDashboard() {
   const month = usePeriod((s) => s.month);
   const stats = useData<Overview>("/stats/overview?month=" + month);
   const recent = useData<Transaction[]>(
-    "/transactions?month=" + month + "&direction=out&limit=2&includeTotal=false",
+    "/transactions?month=" +
+      month +
+      "&direction=out&limit=2&includeTotal=false",
   );
   const cats = useData<Category[]>("/categories");
   const goals = useGoalSummary(month);
@@ -155,7 +157,11 @@ export default function MobileDashboard() {
           <small>
             {day
               ? day.total
-                ? day.completed + " / " + day.total + " việc đã xong"
+                ? (day.rated ?? day.completed) +
+                  " / " +
+                  day.total +
+                  " đã chấm" +
+                  (day.percent != null ? " · TB " + day.percent + "%" : "")
                 : "Thêm việc cần làm"
               : "Đang tải…"}
           </small>

@@ -72,8 +72,9 @@ function ScheduleForm({ settings: s }: { settings: Schedule }) {
           Nhắc tôi mỗi ngày
         </label>
         <p className="muted">
-          Chỉ gửi khi còn mục tiêu ngày, giao dịch trong ngày chờ xác nhận hoặc
-          thiếu việc tốt hay điều cần cải thiện trong nhật ký.
+          Chỉ gửi khi còn mục tiêu hôm nay chưa chấm, giao dịch chờ xác nhận
+          trong ngày hoặc nhật ký chưa đủ hai mục. Qua 0 giờ, mục tiêu chưa chấm
+          sẽ bị khóa và tính 0%.
         </p>
         {!s.mailAvailable && (
           <small>Máy chủ chưa cấu hình gửi thư qua Resend.</small>

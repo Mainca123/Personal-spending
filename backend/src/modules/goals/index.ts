@@ -35,6 +35,17 @@ function checkPeriod(kind: string, period: string | null | undefined) {
   )
     throw new ApiError(400, "INVALID_PERIOD", "Kỳ mục tiêu không hợp lệ.");
 }
+// Plans may be created ahead of time. Only today's daily goals can change.
+function requireWritableGoal(period?: string | null, creating = false) {
+  if (period?.length !== 10) return requireOpenPeriod(period);
+  const day = today();
+  if (period < day || (!creating && period !== day))
+    throw new ApiError(
+      403,
+      "PERIOD_LOCKED",
+      "Chỉ có thể chỉnh sửa và chấm mục tiêu trong ngày thực hiện.",
+    );
+}
 async function parent(
   tx: Tx,
   user: string,
@@ -59,7 +70,7 @@ async function parent(
           .where(and(eq(g.userId, user), eq(g.id, next)))
       )[0],
     );
-    requireOpenPeriod(ancestor.period);
+    requireWritableGoal(ancestor.period);
     next = ancestor.parent;
   }
 }
@@ -146,6 +157,7 @@ export function goalRoutes(app: FastifyInstance) {
         scope: g.scope,
         total: count(),
         completed: sql<number>`count(*) filter(where ${g.isCompleted})::integer`,
+        rated: sql<number>`count(*) filter(where ${g.isCompleted} OR ${g.incompleteReason} IS NOT NULL)::integer`,
         percent: sql<number>`round(avg(${g.completionPercent}))::integer`,
       })
       .from(g)
@@ -161,6 +173,10 @@ export function goalRoutes(app: FastifyInstance) {
       return {
         total: r?.total ?? 0,
         completed: r?.completed ?? 0,
+        ...(key === "daily" && {
+          rated: r?.rated ?? 0,
+          missed: r && q.date < today() ? r.total - r.rated : 0,
+        }),
         percent: r?.percent ?? 0,
       };
     };
@@ -177,9 +193,9 @@ export function goalRoutes(app: FastifyInstance) {
       .extend({ scope, title: fields.title })
       .parse(req.body);
     checkPeriod(q.scope, q.periodKey);
-    requireOpenPeriod(q.periodKey);
     return db.transaction(async (tx) => {
       await lockUser(tx, uid(req));
+      requireWritableGoal(q.periodKey, true);
       await parent(tx, uid(req), q.parentId);
       return ok(
         (
@@ -200,8 +216,8 @@ export function goalRoutes(app: FastifyInstance) {
       const current = required(
         (await tx.select().from(g).where(where).for("update"))[0],
       );
-      requireOpenPeriod(current.periodKey);
-      requireOpenPeriod(q.periodKey);
+      requireWritableGoal(current.periodKey);
+      requireWritableGoal(q.periodKey);
       checkPeriod(
         current.scope,
         q.periodKey === undefined ? current.periodKey : q.periodKey,
@@ -259,7 +275,7 @@ export function goalRoutes(app: FastifyInstance) {
       await lockUser(tx, user);
       const where = and(eq(g.userId, user), eq(g.id, id));
       const current = required((await tx.select().from(g).where(where))[0]);
-      requireOpenPeriod(current.periodKey);
+      requireWritableGoal(current.periodKey);
       if (
         completionPercent === current.completionPercent &&
         incompleteReason === current.incompleteReason
@@ -307,7 +323,7 @@ export function goalRoutes(app: FastifyInstance) {
             .where(and(eq(g.userId, uid(req)), eq(g.id, id)))
         )[0],
       );
-      requireOpenPeriod(current.period);
+      requireWritableGoal(current.period);
       const [lockedChild] = await tx
         .select({ id: g.id })
         .from(g)
@@ -315,7 +331,8 @@ export function goalRoutes(app: FastifyInstance) {
           and(
             eq(g.userId, uid(req)),
             eq(g.parentId, id),
-            sql`${g.periodKey} < ${firstOpenMonth()}`,
+            sql`(${g.periodKey} < ${firstOpenMonth()} OR
+              (${g.scope}='daily' AND ${g.periodKey} <> ${today()}))`,
           ),
         )
         .limit(1);
