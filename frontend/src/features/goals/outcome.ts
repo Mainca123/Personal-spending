@@ -31,3 +31,10 @@ export function goalResult(g: Goal, day = dateKey()) {
 export function isClosed(g: Goal) {
   return g.scope === "daily" ? !!goalResult(g) : g.isCompleted;
 }
+
+// An untouched goal also starts at zero. Only an explicit zero closes it.
+export function canReceiveChildren(g: Goal) {
+  if (g.scope === "daily") return false;
+  const result = goalResult(g);
+  return !result || (result.percent > 0 && result.percent < 100);
+}

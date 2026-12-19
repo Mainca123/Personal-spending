@@ -29,7 +29,13 @@ import { dateKey, PeriodPicker } from "./period";
 import { GoalEditor } from "./GoalEditor";
 import { GoalReview } from "./GoalReview";
 import { ProgressEditor, ResultLabel } from "./GoalStatus";
-import { canPlan, goalLocked, goalResult, isClosed } from "./outcome";
+import {
+  canPlan,
+  canReceiveChildren,
+  goalLocked,
+  goalResult,
+  isClosed,
+} from "./outcome";
 import { periodLocked } from "../../lib/format";
 
 const count = (rows: Goal[]) => rows.filter(isClosed).length;
@@ -203,6 +209,7 @@ function GoalDetail({
             <div className="pocket-heading">
               <h2>{big ? "Các mốc theo tháng" : "Việc theo ngày"}</h2>
               {!archived &&
+                canReceiveChildren(goal) &&
                 (big || (goal.periodKey ?? "") >= dateKey().slice(0, 7)) && (
                   <button className="pocket-link" onClick={add}>
                     <Plus size={16} />

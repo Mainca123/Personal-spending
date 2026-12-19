@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { FocusScreen } from "../../components/MobileFocus";
 import { dateKey } from "./period";
 import { firstOpenMonth } from "../../lib/format";
-import { canPlan, goalLocked } from "./outcome";
+import { canPlan, canReceiveChildren, goalLocked } from "./outcome";
 import { X } from "lucide-react";
 import { apiClient } from "../../lib/api";
 import { upsertById, useWrite } from "../../lib/data";
@@ -43,7 +43,11 @@ export function GoalEditor({
     scope === "daily" ? when.slice(0, 7) : undefined,
     scope !== "long_term" && !mobile?.parent,
   );
-  const choices = mobile?.parent ? [mobile.parent] : (parents.data ?? []);
+  const choices = (
+    mobile?.parent ? [mobile.parent] : (parents.data ?? [])
+  ).filter(canReceiveChildren);
+  const unavailable = !!parentId && !choices.some((p) => p.id === parentId);
+  const keepParent = parentId === goal?.parentId;
   const lockedMonth =
     mobile?.parent?.scope === "monthly" ? mobile.parent.periodKey : null;
   const client = useQueryClient();
@@ -59,7 +63,8 @@ export function GoalEditor({
         title: title.trim(),
         note: note.trim(),
         priority,
-        ...(scope !== "long_term" && { parentId: parentId || null }),
+        ...(scope !== "long_term" &&
+          !keepParent && { parentId: parentId || null }),
       };
       return goal
         ? apiClient.patch<Goal>("/goals/" + goal.id, fields)
@@ -92,7 +97,9 @@ export function GoalEditor({
   const field =
     "min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2";
   const busy = save.isPending || mobile?.deleting;
-  const writable = goal ? !goalLocked(period) : canPlan(period);
+  const writable =
+    (goal ? !goalLocked(period) : canPlan(period)) &&
+    (!unavailable || keepParent);
   const wrap = (body: React.ReactNode) =>
     mobile ? (
       <FocusScreen
@@ -247,6 +254,11 @@ export function GoalEditor({
                 ? "Đang tải…"
                 : "Không gắn mục tiêu cha"}
             </option>
+            {unavailable && (
+              <option value={parentId} disabled hidden>
+                {keepParent ? "Giữ liên kết hiện tại" : "Chọn lại mục tiêu cha"}
+              </option>
+            )}
             {choices.map((p) => (
               <option value={p.id} key={p.id}>
                 {p.title}
@@ -281,11 +293,7 @@ export function GoalEditor({
           onChange={(e) => setNote(e.target.value)}
         />
       </label>
-      {save.isError && (
-        <p role="alert">
-          Chưa lưu được mục tiêu. Hãy kiểm tra kết nối và thử lại.
-        </p>
-      )}
+      {save.isError && <p role="alert">{save.error.message}</p>}
       <button
         className={
           mobile

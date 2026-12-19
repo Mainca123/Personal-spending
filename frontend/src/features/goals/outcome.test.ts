@@ -1,6 +1,12 @@
 import { expect, it } from "vitest";
 import type { Goal } from "./data";
-import { grade, goalResult, goalLocked, canPlan } from "./outcome";
+import {
+  grade,
+  goalResult,
+  goalLocked,
+  canPlan,
+  canReceiveChildren,
+} from "./outcome";
 
 const daily: Goal = {
   id: "1",
@@ -46,6 +52,27 @@ it("only allows editing on the scheduled day", () => {
   expect(goalLocked(daily.periodKey, "2026-12-31")).toBe(false);
   expect(goalLocked(daily.periodKey, "2027-01-01")).toBe(true);
   expect(canPlan(daily.periodKey, "2027-01-01")).toBe(false);
+});
+it("allows only new and ongoing plans as parent choices", () => {
+  for (const scope of ["monthly", "long_term"] as const) {
+    const parent = {
+      ...daily,
+      scope,
+      periodKey: scope === "monthly" ? "2026-12" : null,
+    };
+    expect(canReceiveChildren(parent)).toBe(true);
+    expect(canReceiveChildren({ ...parent, incompleteReason: "Bận" })).toBe(
+      false,
+    );
+    expect(
+      canReceiveChildren({
+        ...parent,
+        completionPercent: 60,
+        incompleteReason: "Bận",
+      }),
+    ).toBe(true);
+    expect(canReceiveChildren({ ...parent, isCompleted: true })).toBe(false);
+  }
 });
 it("grades at the boundaries of the five achievement levels", () => {
   expect([0, 1, 49, 50, 74, 75, 99, 100].map(grade)).toEqual([

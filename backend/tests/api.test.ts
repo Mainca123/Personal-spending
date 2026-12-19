@@ -621,6 +621,30 @@ it("scopes goal hierarchy and summary to the owner and selected period", async (
   expect((await data("GET", "/goals?scope=daily"))[0].parentId).toBeNull();
 });
 
+it("rejects new links to completed and failed parents but keeps existing links", async () => {
+  await calendarOn("2034-08-10");
+  const plan = await data("POST", "/goals", {scope:"long_term",title:"Đọc 12 cuốn"}, other);
+  const month = {scope:"monthly",periodKey:"2034-08",title:"Đọc 1 cuốn",parentId:plan.id};
+  const milestone = await data("POST", "/goals", month, other);
+  const daily = {scope:"daily",periodKey:"2034-08-10",title:"Đọc 10 trang"};
+  const link = {parentId:milestone.id};
+  const linked = await data("POST", "/goals", {...daily,...link}, other);
+  const free = await data("POST", "/goals", daily, other);
+  const score = (id:string, completionPercent:number) => data("PATCH", "/goals/"+id+"/toggle",
+    {completionPercent,incompleteReason:"Thiếu thời gian"}, other);
+  for (const percent of [100,0]) {
+    await score(milestone.id,percent);
+    expect((await call("POST","/goals",{...daily,...link},other)).json().error.code).toBe("INVALID_PARENT");
+    expect((await call("PATCH","/goals/"+free.id,link,other)).json().error.code).toBe("INVALID_PARENT");
+    expect(await data("PATCH","/goals/"+linked.id,{...link,title:"Đọc "+percent},other)).toMatchObject(link);
+  }
+  await score(milestone.id,60);
+  expect(await data("PATCH","/goals/"+free.id,link,other)).toMatchObject(link);
+  await score(plan.id,0);
+  expect((await call("POST","/goals",month,other)).json().error.code).toBe("INVALID_PARENT");
+  expect((await data("PATCH","/goals/"+linked.id,{parentId:null},other)).parentId).toBeNull();
+});
+
 it("keeps account defaults unique and updates budgets after edits and category deletion", async () => {
   const bank = await data("POST", "/banks/accounts", {
     bankCode: "VCB",

@@ -169,6 +169,8 @@ Mục tiêu ngày đã chấm (`rated`) khi đạt 100% hoặc có lý do, kể 
 
 Mức đánh giá gồm 0% không đạt, 1–49% có hoàn thành, 50–74% hoàn thành khá, 75–99% hoàn thành tốt và 100% hoàn thành xuất sắc.
 
+Khi tạo hoặc đổi liên kết, mục tiêu cha đã đạt 100% hoặc đã chấm 0% kèm lý do sẽ bị từ chối (`400 INVALID_PARENT`). Mục tiêu chưa chấm và mục tiêu đang tiến hành (1–99%) vẫn chọn được. Liên kết đã có được giữ nguyên khi sửa thông tin khác.
+
 Theo múi giờ ứng dụng, có thể tạo trước mục tiêu ngày nhưng chỉ sửa, chấm và xóa trong ngày thực hiện. Không được tạo lùi ngày. Khoản chi và mục tiêu tháng trước tháng liền trước chỉ được đọc (`403 PERIOD_LOCKED`). Nhật ký chỉ ghi được cho hôm nay (`403 JOURNAL_LOCKED`). Mục tiêu dài hạn không gắn kỳ.
 
 Khi gọi `GET /transactions` với `month`, `direction=out` và phân trang có đếm tổng, `meta.dailyTotals` chứa tổng chi đã xác nhận theo ngày YYYY-MM-DD sau lọc và trước phân trang.

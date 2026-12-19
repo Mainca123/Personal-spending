@@ -638,6 +638,20 @@ try {
         await buttonNamed("Lưu tiến độ").click();
         await page.locator("dialog").first().waitFor({ state: "hidden" });
         if (!goals[0].isCompleted) throw Error("Failed to complete goal");
+        await buttonNamed("Thêm mục tiêu").click();
+        const parentSelect = page.getByLabel("Thuộc mục tiêu tháng");
+        await parentSelect.locator('option[value=""]').waitFor({state:"attached"});
+        if (await parentSelect.locator('option[value="c"]').count()) throw Error("Completed month selectable");
+        await buttonNamed("Theo tháng").click();
+        const planSelect = page.getByLabel("Thuộc mục tiêu dài hạn");
+        await planSelect.locator('option[value=""]').waitFor({state:"attached"});
+        await page.getByRole("combobox", {name:"Thuộc mục tiêu dài hạn",disabled:false}).waitFor();
+        if (await planSelect.locator('option[value="g"]').count()) throw Error("Completed plan selectable");
+        await buttonNamed("Quay lại").click();
+        await buttonNamed("Dài hạn").click();
+        await page.getByText("Chạy liên tục 5 km",{exact:true}).click();
+        await page.locator("dialog").getByText("Các mốc theo tháng").waitFor();
+        if (await buttonNamed("Thêm mốc").count()) throw Error("Completed plan allows adding milestones");
       }
       if (name === "reflections") {
         await buttonNamed("Viết nhật ký").click();
@@ -891,13 +905,29 @@ try {
       "rgb(180, 83, 9)",
     );
   }
+  goals.push(
+    {...goal, id:"failed", scope:"monthly", periodKey:month, title:"Mốc không đạt", completionPercent:0, incompleteReason:"Bận"},
+    {...goal, id:"finished", scope:"monthly", periodKey:month, title:"Mốc đã xong", isCompleted:true},
+  );
+  goals.find(g => g.id === "read").parentId = "failed";
   await page.goto("http://127.0.0.1:5188/goals");
   await page.locator(".desktop .goal-toolbar").first().waitFor();
   await page
     .getByRole("button", { name: "Thêm mục tiêu", exact: true })
     .click();
   await page.getByRole("dialog", { name: "Thêm mục tiêu" }).waitFor();
+  const monthSelect = page.getByRole("combobox",{name:"Mục tiêu tháng",disabled:false});
+  await monthSelect.locator('option[value="c"]').waitFor({state:"attached"});
+  if (await monthSelect.locator('option[value="failed"],option[value="finished"]').count())
+    throw Error("Closed month selectable on laptop");
   await page.getByLabel("Đóng", { exact: true }).click();
+  await page.getByRole("button",{name:"Sửa Đọc 10 trang sách"}).click();
+  if (await monthSelect.inputValue() !== "failed" || await monthSelect.locator('option[value="failed"]').innerText() !== "Giữ liên kết hiện tại")
+    throw Error("Missing prior parent placeholder");
+  await page.getByLabel("Tiêu đề").fill("Đọc 12 trang sách");
+  await page.getByRole("button",{name:"Lưu mục tiêu"}).click();
+  await page.getByText("Đọc 12 trang sách",{exact:true}).waitFor();
+  if (goals.find(g => g.id === "read").parentId !== "failed") throw Error("Lost historical parent");
   await page.locator(".desk-goals nav button").last().click();
   const complete = page.getByRole("button", {
     name: "Đổi trạng thái Chạy liên tục 5 km",

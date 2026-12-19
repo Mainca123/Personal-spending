@@ -65,12 +65,27 @@ async function parent(
     const ancestor = required(
       (
         await tx
-          .select({ parent: g.parentId, period: g.periodKey })
+          .select({
+            parent: g.parentId,
+            period: g.periodKey,
+            percent: g.completionPercent,
+            reason: g.incompleteReason,
+          })
           .from(g)
           .where(and(eq(g.userId, user), eq(g.id, next)))
       )[0],
     );
     requireWritableGoal(ancestor.period);
+    if (
+      next === parentId &&
+      (ancestor.percent === 100 ||
+        (ancestor.percent === 0 && ancestor.reason !== null))
+    )
+      throw new ApiError(
+        400,
+        "INVALID_PARENT",
+        "Mục tiêu cha đã hoàn thành hoặc không đạt. Hãy chọn mục tiêu khác.",
+      );
     next = ancestor.parent;
   }
 }
@@ -222,7 +237,8 @@ export function goalRoutes(app: FastifyInstance) {
         current.scope,
         q.periodKey === undefined ? current.periodKey : q.periodKey,
       );
-      await parent(tx, uid(req), q.parentId, id);
+      if (q.parentId !== undefined && q.parentId !== current.parentId)
+        await parent(tx, uid(req), q.parentId, id);
       if (
         Object.entries(q).every(
           ([key, value]) => current[key as keyof typeof current] === value,
