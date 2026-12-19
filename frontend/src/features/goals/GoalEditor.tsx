@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { FocusScreen } from "../../components/MobileFocus";
 import { dateKey } from "./period";
+import { firstOpenMonth, periodLocked } from "../../lib/format";
 import { X } from "lucide-react";
 import { apiClient } from "../../lib/api";
 import { upsertById, useWrite } from "../../lib/data";
@@ -117,7 +118,7 @@ export function GoalEditor({
       className={mobile ? "focus-form" : "grid gap-3"}
       onSubmit={(e) => {
         e.preventDefault();
-        if (title.trim() && !busy) save.mutate();
+        if (title.trim() && !busy && !periodLocked(period)) save.mutate();
       }}
     >
       {mobile ? (
@@ -196,7 +197,7 @@ export function GoalEditor({
             type={scope === "monthly" ? "month" : "date"}
             value={when}
             required
-            min={lockedMonth ? lockedMonth + "-01" : undefined}
+            min={lockedMonth ? lockedMonth + "-01" : firstOpenMonth() + (scope === "daily" ? "-01" : "")}
             max={
               lockedMonth
                 ? new Date(

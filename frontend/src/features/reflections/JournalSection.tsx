@@ -6,6 +6,7 @@ import {
 } from "@tanstack/react-query";
 import { Leaf, Pencil, Sprout, Trash2 } from "lucide-react";
 import { apiClient } from "../../lib/api";
+import { dateKey } from "../../lib/format";
 import { upsertById } from "../../lib/data";
 import {
   historyKey,
@@ -192,7 +193,8 @@ export function JournalSection({
       });
     },
   });
-  const locked = busy || (full && !editing);
+  const archived = day.date !== dateKey();
+  const locked = archived || busy || (full && !editing);
   function submit(event: React.FormEvent) {
     event.preventDefault();
     if (!locked && content.trim() && (good || plan.trim()))
@@ -277,7 +279,11 @@ export function JournalSection({
     );
   return (
     <div className="journal-log">
-      {full && !editing ? (
+      {archived ? (
+        <p className="journal-hint">
+          Nhật ký đã khóa · Chỉ xem{!rows.length && " · Không có ghi chép"}
+        </p>
+      ) : full && !editing ? (
         <p className="journal-hint">
           Bạn đã ghi đủ {limit} {good ? "việc tốt" : "điều cần cải thiện"} trong
           ngày.
@@ -335,7 +341,7 @@ export function JournalSection({
         </form>
       )}
       <p role="status" className="journal-hint">
-        {message ? (
+        {archived ? null : message ? (
           <span className="journal-feedback" key={message}>
             {message}
           </span>
@@ -361,32 +367,38 @@ export function JournalSection({
                 </p>
               )}
             </div>
-            <div className="flex shrink-0">
-              <button
-                className="grid size-11 place-items-center"
-                disabled={busy}
-                aria-label={"Sửa " + row.content}
-                onClick={() => {
-                  setEditing(row);
-                  setContent(row.content);
-                  setPlan(row.improvementPlan ?? "");
-                  setMessage("");
-                }}
-              >
-                <Pencil size={16} />
-              </button>
-              <button
-                className="grid size-11 place-items-center"
-                disabled={busy}
-                aria-label={"Xóa " + row.content}
-                onClick={() => {
-                  if (window.confirm("Xóa ghi chép “" + row.content + "”?"))
-                    save.mutate({ action: "delete", id: row.id, content: "" });
-                }}
-              >
-                <Trash2 size={16} />
-              </button>
-            </div>
+            {!archived && (
+              <div className="flex shrink-0">
+                <button
+                  className="grid size-11 place-items-center"
+                  disabled={busy}
+                  aria-label={"Sửa " + row.content}
+                  onClick={() => {
+                    setEditing(row);
+                    setContent(row.content);
+                    setPlan(row.improvementPlan ?? "");
+                    setMessage("");
+                  }}
+                >
+                  <Pencil size={16} />
+                </button>
+                <button
+                  className="grid size-11 place-items-center"
+                  disabled={busy}
+                  aria-label={"Xóa " + row.content}
+                  onClick={() => {
+                    if (window.confirm("Xóa ghi chép “" + row.content + "”?"))
+                      save.mutate({
+                        action: "delete",
+                        id: row.id,
+                        content: "",
+                      });
+                  }}
+                >
+                  <Trash2 size={16} />
+                </button>
+              </div>
+            )}
           </li>
         ))}
       </ul>

@@ -7,6 +7,8 @@ import { env } from "../../config/env.js";
 import { invalidate } from "../../config/cache.js";
 import { transactions as t } from "../../db/schema.js";
 import { findReceipt } from "./reconcile.js";
+import { requireOpenPeriod } from "../../utils/periods.js";
+import type { Tx } from "../../config/db.js";
 import {
   ok,
   deleted,
@@ -33,6 +35,23 @@ const fields = {
 };
 const owner = (r: FastifyRequest) =>
   and(eq(t.userId, uid(r)), eq(t.id, idOf(r)));
+async function editableExpense(tx: Tx, req: FastifyRequest) {
+  const current = required(
+    (
+      await tx
+        .select({
+          transactionDate: t.transactionDate,
+          status: t.status,
+          bankAccountId: t.bankAccountId,
+        })
+        .from(t)
+        .where(owner(req))
+        .for("update")
+    )[0],
+  );
+  requireOpenPeriod(current.transactionDate);
+  return current;
+}
 const confirmation = z.strictObject({
   amount: money,
   categoryId: z.uuid().optional(),
@@ -59,15 +78,20 @@ export function transactionRoutes(app: FastifyInstance) {
       q.categoryId ? eq(t.categoryId, q.categoryId) : undefined,
       q.direction ? eq(t.direction, q.direction) : undefined,
       q.status ? eq(t.status, q.status) : ne(t.status, "cancelled"),
-      q.search ? or(
-        ilike(t.description, containsLiteral(q.search)),
-        ilike(t.sepayReference, containsLiteral(q.search)),
-      ) : undefined,
+      q.search
+        ? or(
+            ilike(t.description, containsLiteral(q.search)),
+            ilike(t.sepayReference, containsLiteral(q.search)),
+          )
+        : undefined,
       q.month
         ? sql`${t.transactionDate} >= (${q.month + "-01"}::timestamp AT TIME ZONE ${env.APP_TIMEZONE})
       AND ${t.transactionDate} < ((${q.month + "-01"}::date + interval '1 month') AT TIME ZONE ${env.APP_TIMEZONE})`
         : undefined,
     );
+    // Group the existing count query, before LIMIT/OFFSET. A day's expenses
+    // may span several pages, and pending rows count for pagination only.
+    const ledger = q.direction === "out" && !!q.month;
     const [rows, counts] = await Promise.all([
       db
         .select()
@@ -78,12 +102,36 @@ export function transactionRoutes(app: FastifyInstance) {
         .offset((q.page - 1) * q.limit),
       q.includeTotal === "false"
         ? null
-        : db.select({ total: count() }).from(t).where(where),
+        : ledger
+          ? db
+              .select({
+                day: sql<string>`to_char(${t.transactionDate} AT TIME ZONE ${env.APP_TIMEZONE},'YYYY-MM-DD')`,
+                total: count(),
+                spent:
+                  sql`coalesce(sum(${t.amount}) filter(where ${t.status}='confirmed'),0)`.mapWith(
+                    Number,
+                  ),
+              })
+              .from(t)
+              .where(where)
+              .groupBy(sql`1`)
+          : db.select({ total: count() }).from(t).where(where),
     ]);
     if (!counts) return ok(rows);
     return {
       ...ok(rows),
-      meta: { page: q.page, limit: q.limit, total: counts[0].total },
+      meta: {
+        page: q.page,
+        limit: q.limit,
+        total: counts.reduce((n, row) => n + row.total, 0),
+        ...(ledger && {
+          dailyTotals: Object.fromEntries(
+            counts.flatMap((row) =>
+              "day" in row && "spent" in row ? [[row.day, row.spent]] : [],
+            ),
+          ),
+        }),
+      },
     };
   });
   app.get(path + "/:id", async (req) =>
@@ -98,6 +146,7 @@ export function transactionRoutes(app: FastifyInstance) {
         transactionDate: fields.transactionDate.optional(),
       })
       .parse(req.body);
+    requireOpenPeriod(values.transactionDate);
     const row = await db.transaction(async (tx) => {
       await checkLinks(tx, uid(req), values);
       return (
@@ -125,8 +174,11 @@ export function transactionRoutes(app: FastifyInstance) {
         recipientName: label(120).optional(),
       })
       .refine(
-        (v) => v.amount !== undefined ||
-          (v.qrType === "static" && v.modifiable && !v.originalDescription?.trim()),
+        (v) =>
+          v.amount !== undefined ||
+          (v.qrType === "static" &&
+            v.modifiable &&
+            !v.originalDescription?.trim()),
         { path: ["amount"], message: "Cần số tiền cho mã QR cố định." },
       )
       .parse(req.body);
@@ -175,6 +227,8 @@ export function transactionRoutes(app: FastifyInstance) {
   app.patch(path + "/:id", async (req) => {
     const values = patch({ ...fields, direction }).parse(req.body);
     const row = await db.transaction(async (tx) => {
+      await editableExpense(tx, req);
+      requireOpenPeriod(values.transactionDate);
       await checkLinks(tx, uid(req), values);
       return required(
         (
@@ -194,15 +248,7 @@ export function transactionRoutes(app: FastifyInstance) {
       const values: Partial<z.infer<typeof confirmation>> =
         action === "confirm" ? confirmation.parse(req.body) : {};
       const row = await db.transaction(async (tx) => {
-        const current = required(
-          (
-            await tx
-              .select({ status: t.status, bankAccountId: t.bankAccountId })
-              .from(t)
-              .where(owner(req))
-              .for("update")
-          )[0],
-        );
+        const current = await editableExpense(tx, req);
         if (current.status !== "pending")
           throw new ApiError(
             409,
@@ -211,14 +257,27 @@ export function transactionRoutes(app: FastifyInstance) {
           );
         const { referenceCode, ...changes } = values;
         await checkLinks(tx, uid(req), changes);
-        const imported = referenceCode && current.bankAccountId && changes.amount
-          ? await findReceipt(tx, uid(req), current.bankAccountId, referenceCode, changes.amount, "import")
-          : undefined;
+        const imported =
+          referenceCode && current.bankAccountId && changes.amount
+            ? await findReceipt(
+                tx,
+                uid(req),
+                current.bankAccountId,
+                referenceCode,
+                changes.amount,
+                "import",
+              )
+            : undefined;
         if (imported) {
           // Keep the original QR id and note. Retire the imported duplicate
           // in the same transaction that transfers its unique webhook id.
-          await tx.update(t)
-            .set({ status: "cancelled", sepayTxId: null, updatedAt: new Date() })
+          await tx
+            .update(t)
+            .set({
+              status: "cancelled",
+              sepayTxId: null,
+              updatedAt: new Date(),
+            })
             .where(eq(t.id, imported.id));
         }
         return (
@@ -241,7 +300,10 @@ export function transactionRoutes(app: FastifyInstance) {
     });
   }
   app.delete(path + "/:id", async (req) => {
-    required((await db.delete(t).where(owner(req)).returning({ id: t.id }))[0]);
+    await db.transaction(async (tx) => {
+      await editableExpense(tx, req);
+      await tx.delete(t).where(owner(req));
+    });
     invalidate(uid(req));
     return deleted;
   });

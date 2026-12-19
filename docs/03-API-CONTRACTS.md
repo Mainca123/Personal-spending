@@ -157,11 +157,17 @@ export interface DashboardStats {
 | Method | Endpoint | Body / Query | Response `data` |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/goals` | `?scope=long_term\|monthly\|daily&periodKey=YYYY-MM\|YYYY-MM-DD` | `Goal[]` |
-| `GET` | `/goals/summary` | `?date=YYYY-MM-DD&month=YYYY-MM` | `{ daily: { total, completed }, monthly: { total, completed }, longTerm: { total, completed } }` |
+| `GET` | `/goals/summary` | `?date=YYYY-MM-DD&month=YYYY-MM` | `daily`, `monthly` và `longTerm` có `total`, `completed`, `percent` (tiến độ trung bình) |
 | `POST` | `/goals` | `{ scope, periodKey?, parentId?, title, note?, priority? }` | `Goal` |
 | `PATCH` | `/goals/:id` | `{ title?, note?, priority?, periodKey?, parentId? }` | `Goal` |
-| `PATCH` | `/goals/:id/toggle` | `{ isCompleted: boolean }` | `Goal` |
+| `PATCH` | `/goals/:id/toggle` | `{ completionPercent, incompleteReason? }` hoặc `{ isCompleted: true }` | `Goal` |
 | `DELETE` | `/goals/:id` | *(Auth)* | `{ deleted: true }` |
+
+Tiến độ là số nguyên 0–100. Khi cập nhật dưới 100%, cần ghi lý do từ 1 đến 500 ký tự. Chỉ mức 100% tính là đã xong và xóa lý do cũ. Mục tiêu dài hạn vẫn cần đánh giá AI hợp lệ để đạt 100%.
+
+Theo múi giờ ứng dụng, khoản chi và mục tiêu ngày/tháng trước tháng liền trước chỉ được đọc (`403 PERIOD_LOCKED`). Nhật ký chỉ ghi được cho hôm nay (`403 JOURNAL_LOCKED`). Mục tiêu dài hạn không gắn kỳ.
+
+Khi gọi `GET /transactions` với `month`, `direction=out` và phân trang có đếm tổng, `meta.dailyTotals` chứa tổng chi đã xác nhận theo ngày YYYY-MM-DD sau lọc và trước phân trang.
 
 ### 2.9. Việc tốt & Chưa tốt (`/api/v1/reflections`) — `[AI 1 làm BE, AI 3 làm FE]`
 | Method | Endpoint | Body / Query | Response `data` |

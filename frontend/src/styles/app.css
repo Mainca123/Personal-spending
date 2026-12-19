@@ -835,6 +835,49 @@ article.tx.tx-cancelled {
   justify-content: center;
   margin-top: 16px;
 }
+.ledger-day {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  color: var(--ink);
+  font-weight: 650;
+  text-align: left;
+  text-transform: none;
+}
+.ledger-day strong {
+  font-size: 14px;
+  color: #06634f;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.mobile .ledger-day {
+  justify-content: space-between;
+}
+.desk-ledger tbody .ledger-day-row th {
+  text-align: left;
+  font-size: 15px;
+  background: #eff6f2;
+  grid-column: 1 / -1;
+  padding: 10px;
+}
+.goal-completion {
+  margin-top: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.goal-completion button[aria-pressed] {
+  min-height: 44px;
+  font-size: 14px;
+  border-radius: 10px;
+  border: 1px solid var(--edge);
+  font-weight: 600;
+}
+.goal-completion button[aria-pressed="true"] {
+  color: #075844;
+  background: #dcf3e9;
+  border-color: #075844;
+}
 .bank-reference {
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;

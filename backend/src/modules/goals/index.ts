@@ -3,6 +3,7 @@ import { and, eq, or, sql, count } from "drizzle-orm";
 import { z } from "zod";
 import { db, type Tx } from "../../config/db.js";
 import { goals as g } from "../../db/schema.js";
+import { firstOpenMonth, requireOpenPeriod } from "../../utils/periods.js";
 import { loadGoals, longTermGoals, withReviews } from "../advice/goals.js";
 import {
   ok,
@@ -50,14 +51,16 @@ async function parent(
         "Mục tiêu cha tạo thành vòng lặp.",
       );
     seen.add(next);
-    next = required(
+    const ancestor = required(
       (
         await tx
-          .select({ parent: g.parentId })
+          .select({ parent: g.parentId, period: g.periodKey })
           .from(g)
           .where(and(eq(g.userId, user), eq(g.id, next)))
       )[0],
-    ).parent;
+    );
+    requireOpenPeriod(ancestor.period);
+    next = ancestor.parent;
   }
 }
 // The day/month list needs parent captions and at most two active plans
@@ -143,6 +146,7 @@ export function goalRoutes(app: FastifyInstance) {
         scope: g.scope,
         total: count(),
         completed: sql<number>`count(*) filter(where ${g.isCompleted})::integer`,
+        percent: sql<number>`round(avg(${g.completionPercent}))::integer`,
       })
       .from(g)
       .where(
@@ -154,7 +158,11 @@ export function goalRoutes(app: FastifyInstance) {
       .groupBy(g.scope);
     const summary = (key: string) => {
       const r = rows.find((v) => v.scope === key);
-      return { total: r?.total ?? 0, completed: r?.completed ?? 0 };
+      return {
+        total: r?.total ?? 0,
+        completed: r?.completed ?? 0,
+        percent: r?.percent ?? 0,
+      };
     };
     return ok({
       longTerm: summary("long_term"),
@@ -169,6 +177,7 @@ export function goalRoutes(app: FastifyInstance) {
       .extend({ scope, title: fields.title })
       .parse(req.body);
     checkPeriod(q.scope, q.periodKey);
+    requireOpenPeriod(q.periodKey);
     return db.transaction(async (tx) => {
       await lockUser(tx, uid(req));
       await parent(tx, uid(req), q.parentId);
@@ -191,6 +200,8 @@ export function goalRoutes(app: FastifyInstance) {
       const current = required(
         (await tx.select().from(g).where(where).for("update"))[0],
       );
+      requireOpenPeriod(current.periodKey);
+      requireOpenPeriod(q.periodKey);
       checkPeriod(
         current.scope,
         q.periodKey === undefined ? current.periodKey : q.periodKey,
@@ -214,16 +225,46 @@ export function goalRoutes(app: FastifyInstance) {
     });
   });
   app.patch("/goals/:id/toggle", async (req) => {
-    const { isCompleted } = z
-      .strictObject({ isCompleted: z.boolean() })
+    const input = z
+      .strictObject({
+        isCompleted: z.boolean().optional(),
+        completionPercent: z.number().int().min(0).max(100).optional(),
+        incompleteReason: z.string().trim().max(500).nullish(),
+      })
+      .refine(
+        (v) => v.completionPercent !== undefined || v.isCompleted !== undefined,
+      )
+      .refine(
+        (v) =>
+          v.completionPercent === undefined ||
+          v.isCompleted === undefined ||
+          v.isCompleted === (v.completionPercent === 100),
+      )
       .parse(req.body);
+    const completionPercent =
+      input.completionPercent ?? (input.isCompleted ? 100 : 0);
+    const isCompleted = completionPercent === 100;
+    const incompleteReason = isCompleted
+      ? null
+      : input.incompleteReason || null;
+    if (!isCompleted && !incompleteReason)
+      throw new ApiError(
+        422,
+        "REASON_REQUIRED",
+        "Hãy ghi lý do chưa đạt 100%.",
+      );
     return db.transaction(async (tx) => {
       const user = uid(req),
         id = idOf(req);
       await lockUser(tx, user);
       const where = and(eq(g.userId, user), eq(g.id, id));
       const current = required((await tx.select().from(g).where(where))[0]);
-      if (isCompleted === current.isCompleted) return ok(current);
+      requireOpenPeriod(current.periodKey);
+      if (
+        completionPercent === current.completionPercent &&
+        incompleteReason === current.incompleteReason
+      )
+        return ok(current);
       if (isCompleted && current.scope === "long_term") {
         const all = await withReviews(user, await loadGoals(user, tx, id), tx);
         if (!all.find((row) => row.id === id)?.review?.ready)
@@ -240,6 +281,8 @@ export function goalRoutes(app: FastifyInstance) {
               .update(g)
               .set({
                 isCompleted,
+                completionPercent,
+                incompleteReason,
                 completedAt: isCompleted
                   ? sql`coalesce(${g.completedAt},now())`
                   : null,
@@ -255,6 +298,33 @@ export function goalRoutes(app: FastifyInstance) {
   app.delete("/goals/:id", async (req) => {
     await db.transaction(async (tx) => {
       await lockUser(tx, uid(req));
+      const id = idOf(req);
+      const current = required(
+        (
+          await tx
+            .select({ period: g.periodKey })
+            .from(g)
+            .where(and(eq(g.userId, uid(req)), eq(g.id, id)))
+        )[0],
+      );
+      requireOpenPeriod(current.period);
+      const [lockedChild] = await tx
+        .select({ id: g.id })
+        .from(g)
+        .where(
+          and(
+            eq(g.userId, uid(req)),
+            eq(g.parentId, id),
+            sql`${g.periodKey} < ${firstOpenMonth()}`,
+          ),
+        )
+        .limit(1);
+      if (lockedChild)
+        throw new ApiError(
+          403,
+          "PERIOD_LOCKED",
+          "Không thể xóa vì có mục tiêu con thuộc kỳ đã khóa.",
+        );
       required(
         (
           await tx

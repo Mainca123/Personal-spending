@@ -301,6 +301,8 @@ export const goals = pgTable(
     title: varchar("title", { length: 200 }).notNull(),
     note: varchar("note", { length: 500 }),
     isCompleted: boolean("is_completed").notNull().default(false),
+    completionPercent: smallint("completion_percent").notNull().default(0),
+    incompleteReason: varchar("incomplete_reason", { length: 500 }),
     completedAt: timestamp("completed_at", { withTimezone: true }),
     priority: smallint("priority").notNull().default(2),
     sortOrder: integer("sort_order").notNull().default(0),
@@ -314,6 +316,10 @@ export const goals = pgTable(
   (t) => [
     check("goals_scope_check", sql`scope IN ('long_term', 'monthly', 'daily')`),
     check("goals_priority_check", sql`priority BETWEEN 1 AND 3`),
+    check("goals_progress_check", sql`completion_percent BETWEEN 0 AND 100
+      AND is_completed = (completion_percent = 100)
+      AND (completion_percent = 0 OR incomplete_reason IS NOT NULL OR is_completed)
+      AND (NOT is_completed OR incomplete_reason IS NULL)`),
     index("idx_goals_user_scope_period").on(t.userId, t.scope, t.periodKey),
     index("idx_goals_parent_user").on(t.parentId, t.userId).where(sql`${t.parentId} is not null`),
   ],

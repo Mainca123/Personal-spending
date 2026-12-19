@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { CategoryMark } from "../../components/CategoryMark";
 import { useDeviceType } from "../../hooks/useDeviceType";
 import { usePeriod } from "../../lib/data";
-import { monthKey } from "../../lib/format";
+import { monthKey, firstOpenMonth } from "../../lib/format";
 import { AdaptiveDialog, Button, ErrorText } from "../../components/ui";
 import { CurrencyInput } from "../../components/ui/CurrencyInput";
 import { TimeWheelPicker } from "../../components/ui/TimeWheelPicker";
@@ -184,6 +184,7 @@ export function ExpenseForm({
               <input
                 name="datePart"
                 aria-label="Ngày chi"
+                min={firstOpenMonth() + "-01"}
                 type="date"
                 required
                 defaultValue={initialDate}

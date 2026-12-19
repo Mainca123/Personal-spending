@@ -15,12 +15,12 @@ import {
   FocusScreen,
   periodLabel,
 } from "../../components/MobileFocus";
-import { ErrorText } from "../../components/ui";
 import { apiClient } from "../../lib/api";
 import { useWrite } from "../../lib/data";
 import {
   useGoals,
-  useToggle,
+  goalPercent,
+  averageProgress,
   goalTreeKey,
   type Goal,
   type Scope,
@@ -28,6 +28,8 @@ import {
 import { dateKey, PeriodPicker } from "./period";
 import { GoalEditor } from "./GoalEditor";
 import { GoalReview } from "./GoalReview";
+import { ProgressEditor } from "./GoalStatus";
+import { periodLocked } from "../../lib/format";
 
 const count = (rows: Goal[]) => rows.filter((g) => g.isCompleted).length;
 const priority = (g: Goal) =>
@@ -43,11 +45,16 @@ function GoalRow({
   caption: string;
   open: (id: string) => void;
 }) {
-  const toggle = useToggle(goal);
+  const [updating, setUpdating] = useState(false);
+  const archived = periodLocked(goal.periodKey);
   const big = goal.scope === "long_term";
   return (
     <li className="focus-task">
-      {big ? (
+      {archived ? (
+        <span className="pocket-symbol">
+          <LockKeyhole size={18} />
+        </span>
+      ) : big ? (
         <span className="pocket-symbol" data-tone="car">
           <Flag size={19} />
         </span>
@@ -57,9 +64,9 @@ function GoalRow({
           className="focus-check"
           aria-pressed={goal.isCompleted}
           aria-label={
-            (goal.isCompleted ? "Bỏ hoàn thành " : "Hoàn thành ") + goal.title
+            (goal.isCompleted ? "Sửa tiến độ " : "Hoàn thành ") + goal.title
           }
-          onClick={() => toggle.mutate(!goal.isCompleted)}
+          onClick={() => setUpdating(true)}
         >
           <span>{goal.isCompleted && <Check size={17} strokeWidth={3} />}</span>
         </button>
@@ -71,11 +78,24 @@ function GoalRow({
           >
             {goal.title}
           </strong>
-          <small>{caption}</small>
+          <small>
+            {(goal.isCompleted || goal.incompleteReason) &&
+              goalPercent(goal) + "% · "}
+            {caption}
+          </small>
+          {goal.incompleteReason && (
+            <progress
+              max={100}
+              value={goalPercent(goal)}
+              aria-label="Tiến độ"
+            />
+          )}
         </span>
         <ChevronRight size={17} />
       </button>
-      <ErrorText error={toggle.error} />
+      {updating && (
+        <ProgressEditor goal={goal} close={() => setUpdating(false)} />
+      )}
     </li>
   );
 }
@@ -99,7 +119,8 @@ function GoalDetail({
   add: () => void;
   refreshing: boolean;
 }) {
-  const toggle = useToggle(goal);
+  const [updating, setUpdating] = useState(false);
+  const archived = periodLocked(goal.periodKey);
   const pending = useIsMutating({ mutationKey: ["toggle-goal"] }) > 0;
   const big = goal.scope === "long_term";
   const locked =
@@ -109,7 +130,7 @@ function GoalDetail({
     <FocusScreen
       title={big ? "Lộ trình" : "Chi tiết mục tiêu"}
       close={close}
-      busy={toggle.isPending}
+      busy={updating}
     >
       <div className="focus-scroll">
         <section className="card focus-stack">
@@ -118,13 +139,29 @@ function GoalDetail({
               <Flag size={15} />
               {label(goal)}
             </span>
-            <button className="pocket-link" onClick={edit}>
-              <Pencil size={16} />
-              Sửa
-            </button>
+            {!archived && (
+              <button className="pocket-link" onClick={edit}>
+                <Pencil size={16} />
+                Sửa
+              </button>
+            )}
           </div>
           <h2>{goal.title}</h2>
           <small>{priority(goal)}</small>
+          <strong>Đã đạt {goalPercent(goal)}%</strong>
+          {goal.incompleteReason && (
+            <p className="[overflow-wrap:anywhere]">{goal.incompleteReason}</p>
+          )}
+          {archived && <small>Kỳ đã khóa · Chỉ xem mục tiêu</small>}
+          {locked && (
+            <button
+              className="btn"
+              disabled={pending || refreshing}
+              onClick={() => setUpdating(true)}
+            >
+              Cập nhật tiến độ
+            </button>
+          )}
           {goal.note && <p className="whitespace-pre-wrap">{goal.note}</p>}
           {parent && (
             <button className="pocket-row" onClick={() => open(parent.id)}>
@@ -143,8 +180,8 @@ function GoalDetail({
             <>
               <progress
                 aria-label="Tiến độ các mốc"
-                value={done}
-                max={childrenList.length}
+                value={averageProgress(childrenList)}
+                max={100}
               />
               <small>
                 {done}/{childrenList.length} {big ? "mốc tháng" : "việc"} đã
@@ -157,10 +194,12 @@ function GoalDetail({
           <section>
             <div className="pocket-heading">
               <h2>{big ? "Các mốc theo tháng" : "Việc theo ngày"}</h2>
-              <button className="pocket-link" onClick={add}>
-                <Plus size={16} />
-                {big ? "Thêm mốc" : "Thêm việc"}
-              </button>
+              {!archived && (
+                <button className="pocket-link" onClick={add}>
+                  <Plus size={16} />
+                  {big ? "Thêm mốc" : "Thêm việc"}
+                </button>
+              )}
             </div>
             {childrenList.length ? (
               <ul className="pocket-list">
@@ -180,15 +219,23 @@ function GoalDetail({
           />
         )}
       </div>
-      <ErrorText error={toggle.error} />
-      <button
-        className="btn primary focus-submit"
-        disabled={locked || toggle.isPending}
-        onClick={() => toggle.mutate(!goal.isCompleted, { onSuccess: close })}
-      >
-        {locked ? <LockKeyhole size={18} /> : <Check size={19} />}
-        {goal.isCompleted ? "Mở lại mục tiêu" : "Hoàn thành mục tiêu"}
-      </button>
+      {!archived && (
+        <button
+          className="btn primary focus-submit"
+          disabled={locked || pending}
+          onClick={() => setUpdating(true)}
+        >
+          {locked ? <LockKeyhole size={18} /> : <Check size={19} />}
+          {goal.isCompleted ? "Sửa tiến độ" : "Hoàn thành mục tiêu"}
+        </button>
+      )}
+      {updating && (
+        <ProgressEditor
+          goal={goal}
+          close={() => setUpdating(false)}
+          saved={close}
+        />
+      )}
     </FocusScreen>
   );
 }
@@ -205,6 +252,7 @@ export default function MobileGoals() {
   const period =
     scope === "daily" ? day : scope === "monthly" ? month : undefined;
   const query = useGoals(scope === "long_term" ? scope : undefined, period);
+  const archived = periodLocked(period);
   const selected = path.at(-1);
   const detail = useGoals(undefined, selected, !!selected);
   const open = (id: string) =>
@@ -282,7 +330,9 @@ export default function MobileGoals() {
   const editPeriod =
     editing?.periodKey ??
     (editScope === "monthly"
-      ? month
+      ? periodLocked(month)
+        ? dateKey().slice(0, 7)
+        : month
       : owner?.periodKey && owner.periodKey !== day.slice(0, 7)
         ? owner.periodKey + "-01"
         : day);
@@ -329,7 +379,7 @@ export default function MobileGoals() {
                     (list.length - done) +
                     (scope === "daily" ? " việc" : " mục tiêu")
             }
-            progress={list.length ? (100 * done) / list.length : 0}
+            progress={averageProgress(list)}
           />
           {period && (
             <div className="pocket-heading">
@@ -371,21 +421,24 @@ export default function MobileGoals() {
                 : "Đang theo dõi",
           )}
           {group(true, "Đã xong")}
-          {!list.length && (
+          {archived && <p className="card">Kỳ đã khóa · Chỉ xem mục tiêu</p>}
+          {!archived && !list.length && (
             <p className="card">Chọn “Thêm mục tiêu” để bắt đầu.</p>
           )}
         </>
       )}
-      <div className="focus-dock">
-        <button
-          className="btn primary"
-          disabled={query.isPending}
-          onClick={() => setEditor({})}
-        >
-          <Plus size={20} />
-          Thêm mục tiêu
-        </button>
-      </div>
+      {!archived && (
+        <div className="focus-dock">
+          <button
+            className="btn primary"
+            disabled={query.isPending}
+            onClick={() => setEditor({})}
+          >
+            <Plus size={20} />
+            Thêm mục tiêu
+          </button>
+        </div>
+      )}
       {selected && !current && !editor && (
         <FocusScreen title="Chi tiết mục tiêu" close={close} busy={false}>
           {detail.isPending ? (

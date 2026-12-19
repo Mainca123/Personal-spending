@@ -3,10 +3,14 @@ import { QueryClientProvider, QueryObserver } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { client, dataKey, refreshResources, useWrite } from "./data";
-import { currencyDigits, formatCurrencyInput } from "./format";
+import { currencyDigits, formatCurrencyInput, firstOpenMonth } from "./format";
 import type { Transaction } from "./types";
 import { updateExpenseLists } from "../features/expenses/cache";
 
+it("keeps the previous calendar month open across the year boundary", () => {
+  expect(firstOpenMonth("2027-01-31")).toBe("2026-12");
+  expect(firstOpenMonth("2028-03-01")).toBe("2028-02");
+});
 describe("currency input", () => {
   it.each([
     ["", "", ""],
@@ -73,7 +77,7 @@ describe("finance cache", () => {
     const month = "/transactions?month=2026-12&direction=out";
     const paged = [...dataKey(month + "&categoryId=food&page=1&limit=20", "user"), "paginated"];
     const recent = dataKey(month + "&limit=5", "user");
-    const meta = { page: 1, limit: 20, total: 0 };
+    const meta = { page: 1, limit: 20, total: 0, dailyTotals: {"2026-12-01":0} };
     client.setQueryData(paged, { data: [], meta });
     client.setQueryData(recent, []);
     const observers = [paged, recent].map((queryKey) =>
@@ -84,7 +88,7 @@ describe("finance cache", () => {
       transactionDate: "2026-12-01T10:00:00Z", direction: "out", status: "confirmed", source: "manual",
     };
     updateExpenseLists("user", undefined, lunch);
-    expect(client.getQueryData(paged)).toEqual({ data: [lunch], meta: { ...meta, total: 1 } });
+    expect(client.getQueryData(paged)).toEqual({ data: [lunch], meta: { ...meta, total: 1, dailyTotals: {"2026-12-01":50} } });
     expect(client.getQueryData(recent)).toEqual([lunch]);
     const edited = { ...lunch, categoryId: "other" };
     updateExpenseLists("user", lunch, edited);

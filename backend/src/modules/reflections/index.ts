@@ -7,6 +7,7 @@ import {
   userReflectionStats as s,
 } from "../../db/schema.js";
 import { score, rules } from "../../utils/reflection-engine.js";
+import { requireToday } from "../../utils/periods.js";
 import {
   ok,
   uid,
@@ -131,6 +132,7 @@ export function reflectionRoutes(app: FastifyInstance) {
         type: z.enum(["good", "bad"]),
       })
       .parse(req.body);
+    requireToday(q.logDate);
     const trimmedPlan = q.improvementPlan?.trim() || null;
     if (q.type === "bad" && !trimmedPlan)
       throw new ApiError(
@@ -200,11 +202,12 @@ export function reflectionRoutes(app: FastifyInstance) {
     const existing = required(
       (
         await db
-          .select({ id: r.id, type: r.type })
+          .select({ id: r.id, type: r.type, logDate: r.logDate })
           .from(r)
           .where(and(eq(r.userId, uid(req)), eq(r.id, idOf(req))))
       )[0],
     );
+    requireToday(existing.logDate);
     if (existing.type === "bad" && "improvementPlan" in body) {
       const cleaned = body.improvementPlan?.trim() || null;
       if (!cleaned)
@@ -230,6 +233,9 @@ export function reflectionRoutes(app: FastifyInstance) {
   app.delete("/reflections/:id", async (req) =>
     db.transaction(async (tx) => {
       await lockStats(tx, uid(req));
+      const [entry] = await tx.select({logDate:r.logDate}).from(r)
+        .where(and(eq(r.userId, uid(req)), eq(r.id, idOf(req))));
+      requireToday(required(entry).logDate);
       required(
         (
           await tx

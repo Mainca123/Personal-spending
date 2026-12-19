@@ -16,6 +16,14 @@ const local = new Intl.DateTimeFormat("sv-SE", {
 });
 export const dateKey = (d = new Date()) => local.format(d).slice(0, 10);
 export const monthKey = (d = new Date()) => dateKey(d).slice(0, 7);
+export function firstOpenMonth(today = dateKey()) {
+  const first = new Date(today.slice(0, 7) + "-01T00:00:00Z");
+  first.setUTCMonth(first.getUTCMonth() - 1);
+  return first.toISOString().slice(0, 7);
+}
+export const periodLocked = (period?: string | null) =>
+  !!period && period.slice(0, 7) < firstOpenMonth();
+export const expenseLocked = (iso: string) => periodLocked(monthKey(new Date(iso)));
 const dateTimeFormatter = new Intl.DateTimeFormat("vi-VN", {
   dateStyle: "short",
   timeStyle: "short",

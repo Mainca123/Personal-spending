@@ -30,6 +30,7 @@ import { useDeviceType } from "../../hooks/useDeviceType";
 import { useAuth } from "../../lib/api";
 import { env } from "../../lib/env";
 import { usePeriod } from "../../lib/data";
+import { periodLocked } from "../../lib/format";
 import { Button } from "../ui";
 import { BrandIcon } from "../BrandIcon";
 import { ExpenseForm } from "../../features/expenses/ExpenseForm";
@@ -248,7 +249,8 @@ export default function AppShell() {
     [add, setAdd] = useState(false),
     user = useAuth((s) => s.session!.user),
     { pathname, search } = useLocation();
-  const quick = pathname === "/" || pathname === "/expenses";
+  const archived = periodLocked(usePeriod((s) => s.month));
+  const quick = !archived && (pathname === "/" || pathname === "/expenses");
   const hasActions =
     quick || pathname === "/goals" || pathname === "/reflections";
   useEffect(() => {
@@ -275,9 +277,9 @@ export default function AppShell() {
               {finance && (
                 <>
                   <Period />
-                  <Button className="primary" onClick={() => setAdd(true)}>
+                  {!archived && <Button className="primary" onClick={() => setAdd(true)}>
                     <Plus size={18} /> Ghi khoản chi
-                  </Button>
+                  </Button>}
                 </>
               )}
               <Link

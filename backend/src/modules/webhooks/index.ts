@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { and, eq, gte, inArray, isNull, or, sql } from "drizzle-orm";
 import { findReceipt } from "../transactions/reconcile.js";
+import { expenseCutoff, firstOpenMonth } from "../../utils/periods.js";
 import { z } from "zod";
 import { env } from "../../config/env.js";
 import { db } from "../../config/db.js";
@@ -42,6 +43,10 @@ export function webhookRoutes(app: FastifyInstance) {
     async (req) => {
       const p = payload.parse(req.body);
       if (p.transferType === "in") return { success: true };
+      if (p.transactionDate.slice(0, 7) < firstOpenMonth()) {
+        req.log.warn("Ignored bank notification for a locked period");
+        return { success: true };
+      }
       const owner = await db.transaction(async (tx) => {
         await tx.execute(sql`SELECT pg_advisory_xact_lock(${p.id}::bigint)`);
         if (
@@ -79,6 +84,7 @@ export function webhookRoutes(app: FastifyInstance) {
                 and(eq(t.status, "confirmed"), eq(t.amount, p.transferAmount)),
               ),
               isNull(t.sepayTxId),
+              gte(t.transactionDate, expenseCutoff()),
               gte(t.createdAt, sql`now() - interval '72 hours'`),
               inArray(
                 sql<string>`split_part(${t.trackingCode},' ',-1)`,

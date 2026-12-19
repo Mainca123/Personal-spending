@@ -4,6 +4,7 @@ import { LRUCache } from "lru-cache";
 import { z } from "zod";
 import { env } from "../../config/env.js";
 import { db } from "../../config/db.js";
+import { guardExpenseLinks } from "../../utils/periods.js";
 import { userBankAccounts as a, vietnamBanks as b } from "../../db/schema.js";
 import {
   ok,
@@ -107,14 +108,12 @@ export function bankRoutes(app: FastifyInstance) {
     });
   });
   app.delete(path + "/:id", async (req) => {
-    required(
-      (
-        await db
-          .delete(a)
-          .where(and(eq(a.userId, uid(req)), eq(a.id, idOf(req))))
-          .returning({ id: a.id })
-      )[0],
-    );
+    await db.transaction(async (tx) => {
+      const where = and(eq(a.userId, uid(req)), eq(a.id, idOf(req)));
+      required((await tx.select({id:a.id}).from(a).where(where).for("update"))[0]);
+      await guardExpenseLinks(tx, uid(req), "bankAccountId", idOf(req));
+      await tx.delete(a).where(where);
+    });
     return deleted;
   });
 }

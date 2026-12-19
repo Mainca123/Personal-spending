@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../../config/db.js";
 import { categories as c } from "../../db/schema.js";
+import { guardExpenseLinks } from "../../utils/periods.js";
 import { invalidate } from "../../config/cache.js";
 import {
   ok,
@@ -46,14 +47,12 @@ export function categoryRoutes(app: FastifyInstance) {
     return ok(row);
   });
   app.delete("/categories/:id", async (req) => {
-    required(
-      (
-        await db
-          .delete(c)
-          .where(and(eq(c.userId, uid(req)), eq(c.id, idOf(req))))
-          .returning({ id: c.id })
-      )[0],
-    );
+    await db.transaction(async (tx) => {
+      const where = and(eq(c.userId, uid(req)), eq(c.id, idOf(req)));
+      required((await tx.select({id:c.id}).from(c).where(where).for("update"))[0]);
+      await guardExpenseLinks(tx, uid(req), "categoryId", idOf(req));
+      await tx.delete(c).where(where);
+    });
     invalidate(uid(req));
     return deleted;
   });

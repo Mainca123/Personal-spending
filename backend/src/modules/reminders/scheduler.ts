@@ -51,6 +51,7 @@ async function digest(user: string, day: string) {
         period: g.periodKey,
         scope: g.scope,
         done: g.isCompleted,
+        completionPercent: g.completionPercent,
         parent: g.parentId ? index.byId.get(g.parentId)?.title : undefined,
         ...(branch && {
           steps: branch.steps.length,

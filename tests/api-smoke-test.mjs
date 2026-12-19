@@ -240,7 +240,7 @@ async function smoke() {
     });
     for (const isCompleted of [true, false]) {
       assert.equal(
-        (await patch("/goals/" + goal.id + "/toggle", { isCompleted }))
+        (await patch("/goals/" + goal.id + "/toggle", { isCompleted, incompleteReason: isCompleted ? null : "Chưa đủ bước" }))
           .isCompleted,
         isCompleted,
       );
@@ -250,6 +250,7 @@ async function smoke() {
       assert.deepEqual(summary.daily, {
         total: 1,
         completed: Number(isCompleted),
+        percent: isCompleted ? 100 : 0,
       });
     }
   });

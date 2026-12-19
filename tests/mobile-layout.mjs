@@ -227,6 +227,10 @@ try {
     }
     if (key.startsWith("goals/") && method === "PATCH") {
       const g = goals.find((g) => g.id === key.split("/")[1]);
+      if (key.endsWith("/toggle")) {
+        if (body.isCompleted) Object.assign(g, {completionPercent:100, incompleteReason:null});
+        else g.isCompleted = false;
+      }
       Object.assign(g, body);
       approved = false;
       return respond(g);
@@ -499,6 +503,7 @@ try {
         .waitFor({ timeout: 8000 });
       await report(name.split("?")[1] ? "categories" : name || "home", width);
       if (name === "expenses") {
+        await page.getByText("Tổng chi 1.290.000đ", {exact:true}).waitFor();
         await page.locator(".pocket-row").first().click();
         await page.getByRole("dialog", { name: "Sửa khoản chi" }).waitFor();
         await page.getByLabel("Đóng", { exact: true }).click();
@@ -554,7 +559,16 @@ try {
         if (goals.at(-1).parentId !== "c" || goals.at(-1).periodKey !== today)
           throw Error("Goal link failed");
         await buttonNamed("Hoàn thành Chạy thêm 5 phút").click();
-        await buttonNamed("Bỏ hoàn thành Chạy thêm 5 phút").waitFor();
+        await buttonNamed("50%").click();
+        if (!await buttonNamed("Lưu tiến độ").isDisabled()) throw Error("Missing reason");
+        await page.getByLabel("Lý do chưa đạt 100%").fill("Chưa chạy đủ giờ");
+        await report("progress", width);
+        await buttonNamed("Lưu tiến độ").click();
+        await page.getByText(/^50% · /).first().waitFor();
+        await buttonNamed("Hoàn thành Chạy thêm 5 phút").click();
+        await buttonNamed("100%").click();
+        await buttonNamed("Lưu tiến độ").click();
+        await buttonNamed("Sửa tiến độ Chạy thêm 5 phút").waitFor();
         await page.getByText("Chạy thêm 5 phút", { exact: true }).click();
         await buttonNamed("Sửa").click();
         await page.getByLabel("Tên mục tiêu").fill("Bài tập mới");
@@ -581,6 +595,7 @@ try {
         if (!(await finish.isDisabled()))
           throw Error("completion is not locked");
         await buttonNamed("Hoàn thành Chạy thử đủ 5 km").click();
+        await buttonNamed("Lưu tiến độ").click();
         limitReached = true;
         await buttonNamed("Đánh giá với AI").click();
         await page.getByText(/Bạn đã dùng hết 5 lượt/).waitFor();
@@ -593,7 +608,8 @@ try {
         await report("review", width);
         if (await finish.isDisabled()) throw Error("completion is locked");
         await finish.click();
-        await page.locator("dialog").waitFor({ state: "hidden" });
+        await buttonNamed("Lưu tiến độ").click();
+        await page.locator("dialog").first().waitFor({ state: "hidden" });
         if (!goals[0].isCompleted) throw Error("Failed to complete goal");
       }
       if (name === "reflections") {
@@ -620,6 +636,10 @@ try {
         await page.getByText("Lần sau · Đi ngủ trước 23 giờ.").waitFor();
         await buttonNamed("Xem lại nhật ký").click();
         await report("history", width);
+        await buttonNamed("Kỳ trước").click();
+        await page.getByRole("button",{name:/^Xem ngày /}).click();
+        await page.getByText("Nhật ký đã khóa · Chỉ xem").waitFor();
+        if (await buttonNamed("Viết nhật ký").count()) throw Error("Archived journal editable");
         await buttonNamed("Về hôm nay").click();
         await page.getByText("Lần sau · Đi ngủ trước 23 giờ.").click();
         page.once("dialog", (d) => d.accept());
@@ -873,6 +893,15 @@ try {
   await goodEntry.fill("Tưới hoa");
   await page.getByRole("button", { name: "Lưu chỉnh sửa" }).click();
   await page.getByText("Tưới hoa", { exact: true }).waitFor();
+  await page.getByRole("button",{name:"Kỳ trước"}).click();
+  await page.getByText(/Nhật ký đã khóa/).first().waitFor();
+  if(await goodEntry.count()) throw Error("Archived journal editable");
+  await page.goto("http://127.0.0.1:5188/expenses");
+  await page.getByText("Tổng chi 1.290.000đ",{exact:true}).waitFor();
+  await page.goto("http://127.0.0.1:5188/goals");
+  await page.getByLabel("Chọn ngày",{exact:true}).fill("2020-01-01");
+  await page.getByText("Kỳ đã khóa · Chỉ xem mục tiêu").waitFor();
+  if(await page.getByRole("button",{name:"Thêm mục tiêu"}).count()) throw Error("Archived goal editable");
 } finally {
   await browser?.close();
   await server.close();

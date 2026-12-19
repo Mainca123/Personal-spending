@@ -16,7 +16,7 @@ export function useTodayReflection() {
     queryFn: () => apiClient.get<Reflection>("/reflections?date=" + day),
   });
 }
-type GoalCount = { total: number; completed: number };
+type GoalCount = { total: number; completed: number; percent?: number };
 export function useGoalSummary(month: string, day = dateKey()) {
   return useQuery({
     queryKey: ["goals", "summary", day, month],

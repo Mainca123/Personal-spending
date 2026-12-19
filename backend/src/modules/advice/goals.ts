@@ -91,6 +91,7 @@ export async function withReviews(
       ...g,
       milestones: {
         total: months.length,
+        percent: months.length ? Math.round(months.reduce((sum, m) => sum + m.completionPercent, 0) / months.length) : 0,
         completed: months.filter((child) => child.isCompleted).length,
       },
       steps: { done: t.done, total: t.steps.length },
@@ -107,8 +108,9 @@ export async function longTermGoals(user: string) {
       ...getTableColumns(goals),
       milestones: sql<{
         completed: number;
+        percent: number;
         total: number;
-      }>`json_build_object('completed',coalesce(stats.months_done,0),'total',coalesce(stats.months,0))`,
+      }>`json_build_object('completed',coalesce(stats.months_done,0),'total',coalesce(stats.months,0),'percent',coalesce(stats.percent,0))`,
       reviewed: sql<boolean>`EXISTS (SELECT FROM goal_reviews r WHERE r.goal_id=${goals.id})`,
       steps: sql<{
         done: number;
@@ -118,15 +120,16 @@ export async function longTermGoals(user: string) {
     .from(goals)
     .leftJoin(
       sql`(
-    WITH RECURSIVE steps(root, id, done, milestone) AS (
-      SELECT plan.id, child.id, child.is_completed, child.scope='monthly' FROM goals plan
+    WITH RECURSIVE steps(root, id, done, milestone, progress) AS (
+      SELECT plan.id, child.id, child.is_completed, child.scope='monthly', child.completion_percent FROM goals plan
       JOIN goals child ON child.parent_id=plan.id AND child.user_id=plan.user_id
       WHERE plan.user_id=${user} AND plan.scope='long_term'
       UNION ALL
-      SELECT steps.root, child.id, child.is_completed, false FROM steps
+      SELECT steps.root, child.id, child.is_completed, false, child.completion_percent FROM steps
       JOIN goals child ON child.parent_id=steps.id WHERE child.user_id=${user}
     )
     SELECT root, count(*) AS total, count(*) FILTER (WHERE done) AS done,
+      round(avg(progress) FILTER (WHERE milestone)) AS percent,
       count(*) FILTER (WHERE milestone) AS months, count(*) FILTER (WHERE milestone AND done) AS months_done
     FROM steps GROUP BY root
   ) stats`,
@@ -152,6 +155,8 @@ export async function reviewGoal(user: string, id: string) {
     period: g.periodKey,
     scope: g.scope,
     done: g.isCompleted,
+    completionPercent: g.completionPercent,
+    incompleteReason: g.incompleteReason,
     completed: g.completedAt,
   });
   const titles = new Map(t.steps.map((g) => [g.id, g.title]));
@@ -193,7 +198,7 @@ export async function reviewGoal(user: string, id: string) {
       );
       if (!t.done) {
         result.ready = false;
-        result.progress = 0;
+        if (!t.steps.some((g) => g.completionPercent > 0)) result.progress = 0;
         result.reason = "Chưa có mục tiêu con nào được đánh dấu hoàn thành.";
       }
       return result;

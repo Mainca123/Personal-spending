@@ -44,6 +44,7 @@ export function MobileJournal({
   const today = dateKey(),
     date = day.date;
   const parts = kinds.filter((k) => day[k].length > 0).length;
+  const archived = date !== today;
   const next = day.good.length && day.bad.length < limits.bad ? "bad" : "good";
   const full = kinds.every((k) => day[k].length >= limits[k]);
   const headline =
@@ -97,10 +98,13 @@ export function MobileJournal({
             : "Đặt giờ nhắc"}
         </Link>
       </div>
-      {date !== today && (
-        <button className="btn" onClick={() => onDate(today)}>
-          Về hôm nay
-        </button>
+      {archived && (
+        <>
+          <p className="muted">Nhật ký đã khóa · Chỉ xem</p>
+          <button className="btn" onClick={() => onDate(today)}>
+            Về hôm nay
+          </button>
+        </>
       )}
       {message && (
         <p className="journal-feedback" role="status">
@@ -125,23 +129,33 @@ export function MobileJournal({
                 {rows.length}/{limits[k]} mục
               </small>
             </div>
-            {rows.map((item) => (
-              <button
-                key={item.id}
-                className="focus-open"
-                disabled={busy}
-                onClick={() => write(k, item)}
-              >
-                <span className="pocket-copy">
+            {archived && !rows.length && <small>Không có ghi chép.</small>}
+            {rows.map((item) =>
+              archived ? (
+                <div className="pocket-copy py-2" key={item.id}>
                   {item.content}
                   {item.improvementPlan && (
                     <small>Lần sau · {item.improvementPlan}</small>
                   )}
-                </span>
-                <ChevronRight size={17} />
-              </button>
-            ))}
-            {!rows.length && (
+                </div>
+              ) : (
+                <button
+                  key={item.id}
+                  className="focus-open"
+                  disabled={busy}
+                  onClick={() => write(k, item)}
+                >
+                  <span className="pocket-copy">
+                    {item.content}
+                    {item.improvementPlan && (
+                      <small>Lần sau · {item.improvementPlan}</small>
+                    )}
+                  </span>
+                  <ChevronRight size={17} />
+                </button>
+              ),
+            )}
+            {!archived && !rows.length && (
               <button
                 className={"journal-empty" + (good ? "" : " improve")}
                 onClick={() => write(k)}
@@ -155,27 +169,31 @@ export function MobileJournal({
           </section>
         );
       })}
-      <div className="journal-state">
-        <Status size={20} />
-        <small>
-          {parts === 2
-            ? "Đã ghi đủ cả hai phần."
-            : day.good.length
-              ? "Đã giữ chuỗi. Ghi thêm một điều cần cải thiện để hoàn tất ngày."
-              : "Ghi một việc tốt để giữ chuỗi."}
-        </small>
-      </div>
-      <div className="focus-dock">
-        <button
-          className="btn primary"
-          disabled={full || busy}
-          onClick={() => write(next)}
-        >
-          <Pencil size={19} />
-          {full ? "Đã ghi đủ số mục" : "Viết nhật ký"}
-        </button>
-      </div>
-      {editor && (
+      {!archived && (
+        <>
+          <div className="journal-state">
+            <Status size={20} />
+            <small>
+              {parts === 2
+                ? "Đã ghi đủ cả hai phần."
+                : day.good.length
+                  ? "Đã giữ chuỗi. Ghi thêm một điều cần cải thiện để hoàn tất ngày."
+                  : "Ghi một việc tốt để giữ chuỗi."}
+            </small>
+          </div>
+          <div className="focus-dock">
+            <button
+              className="btn primary"
+              disabled={full || busy}
+              onClick={() => write(next)}
+            >
+              <Pencil size={19} />
+              {full ? "Đã ghi đủ số mục" : "Viết nhật ký"}
+            </button>
+          </div>
+        </>
+      )}
+      {!archived && editor && (
         <FocusScreen
           title={editor.item ? "Sửa ghi chép" : "Viết nhật ký"}
           close={() => setEditor(undefined)}

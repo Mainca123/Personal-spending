@@ -9,7 +9,7 @@ import {
 import { CategoryMark } from "./CategoryMark";
 import { BankReference } from "./BankReference";
 import { usePeriod } from "../lib/data";
-import { dateKey, dateTime, money } from "../lib/format";
+import { dateKey, dateTime, money, expenseLocked } from "../lib/format";
 import type { Budget, Category, Transaction } from "../lib/types";
 import { useAuth } from "../lib/api";
 import { AdaptiveDialog } from "./ui";
@@ -76,13 +76,23 @@ export function dayLabel(date: string) {
     (name ? name + " · " : "") + date.slice(5).split("-").reverse().join("/")
   );
 }
+export function DayHeading({ day, total }: { day: string; total?: number }) {
+  return (
+    <span className="ledger-day">
+      <span>{dayLabel(day)}</span>
+      {total !== undefined && <strong>Tổng chi {money(total)}</strong>}
+    </span>
+  );
+}
 export function MobileTransactions({
   rows,
   categories,
+  dailyTotals,
   compact = false,
 }: {
   rows: Transaction[];
   categories: Category[];
+  dailyTotals?: Record<string, number>;
   compact?: boolean;
 }) {
   const [selected, select] = useState<Transaction>();
@@ -95,7 +105,7 @@ export function MobileTransactions({
     groups.get(day)!.push(t);
   }
   function open(t: Transaction) {
-    if (t.status === "pending") {
+    if (t.status === "pending" && !expenseLocked(t.transactionDate)) {
       rememberPending(user, { id: t.id, auto: !!t.trackingCode });
       checkPending();
     } else select(t);
@@ -104,7 +114,11 @@ export function MobileTransactions({
     <>
       {Array.from(groups, ([day, items]) => (
         <section key={day} className="pocket-group">
-          {!compact && <h2>{dayLabel(day)}</h2>}
+          {!compact && (
+            <h2>
+              <DayHeading day={day} total={dailyTotals?.[day]} />
+            </h2>
+          )}
           <div className="pocket-list">
             {items.map((t) => {
               const c = categories.find((c) => c.id === t.categoryId);
@@ -113,20 +127,28 @@ export function MobileTransactions({
                 compact && dateKey(new Date(t.transactionDate)) !== dateKey()
                   ? stamp
                   : (stamp.match(/\d{1,2}:\d{2}/)?.[0] ?? stamp);
-              const action =
-                t.status === "pending"
+              const archived = expenseLocked(t.transactionDate);
+              const action = archived
+                ? "Chi tiết"
+                : t.status === "pending"
                   ? "Kiểm tra"
                   : t.source === "manual"
                     ? "Sửa"
                     : "Chi tiết";
-              const name = (t.description !== t.trackingCode && t.description) || t.recipientName || c?.name || "Khoản chi";
+              const name =
+                (t.description !== t.trackingCode && t.description) ||
+                t.recipientName ||
+                c?.name ||
+                "Khoản chi";
               return (
                 <button
                   type="button"
                   key={t.id}
                   className="pocket-row"
                   onClick={() => open(t)}
-                  aria-label={[action, name, t.sepayReference, money(t.amount)].filter(Boolean).join(" · ")}
+                  aria-label={[action, name, t.sepayReference, money(t.amount)]
+                    .filter(Boolean)
+                    .join(" · ")}
                 >
                   <CategoryMark category={c} />
                   <span className="pocket-copy">
@@ -137,13 +159,13 @@ export function MobileTransactions({
                     </small>
                     {t.status === "pending" && (
                       <small className="pocket-status">
-                        Chờ xác nhận · Kiểm tra
+                        {archived
+                          ? "Chờ xác nhận · Đã khóa"
+                          : "Chờ xác nhận · Kiểm tra"}
                       </small>
                     )}
                   </span>
-                  <strong className="pocket-price">
-                    {money(t.amount)}
-                  </strong>
+                  <strong className="pocket-price">{money(t.amount)}</strong>
                   <ChevronRight size={16} />
                 </button>
               );
@@ -152,7 +174,8 @@ export function MobileTransactions({
         </section>
       ))}
       {selected &&
-        (selected.source === "manual" ? (
+        (selected.source === "manual" &&
+        !expenseLocked(selected.transactionDate) ? (
           <ExpenseForm item={selected} close={() => select(undefined)} />
         ) : (
           <AdaptiveDialog
@@ -161,12 +184,19 @@ export function MobileTransactions({
           >
             <div className="pocket-copy">
               <h2>{money(selected.amount)}</h2>
-              <p>{(selected.description !== selected.trackingCode && selected.description) || "Chuyển khoản"}</p>
+              <p>
+                {(selected.description !== selected.trackingCode &&
+                  selected.description) ||
+                  "Khoản chi"}
+              </p>
               <BankReference tx={selected} />
               <small>
                 {dateTime(selected.transactionDate)} ·{" "}
-                Đã ghi nhận
+                {selected.status === "pending" ? "Chờ xác nhận" : "Đã ghi nhận"}
               </small>
+              {expenseLocked(selected.transactionDate) && (
+                <small>Tháng đã khóa · Chỉ xem khoản chi</small>
+              )}
               {selected.recipientName && <p>{selected.recipientName}</p>}
               {selected.recipientAccount && <p>{selected.recipientAccount}</p>}
             </div>

@@ -17,6 +17,7 @@ import { GoalEditor } from "./GoalEditor";
 import { GoalReview } from "./GoalReview";
 import { GoalCounts, GoalStatus } from "./GoalStatus";
 import { dateKey, PeriodPicker } from "./period";
+import { periodLocked } from "../../lib/format";
 
 const scopes: Scope[] = ["daily", "monthly", "long_term"];
 const names = {
@@ -36,6 +37,7 @@ function GoalColumn({
   period?: string;
 }) {
   const query = useGoals(scope, period);
+  const locked = periodLocked(period);
   const client = useQueryClient();
   const [filter, setFilter] = useState("all");
   const [editor, setEditor] = useState<Goal | "new" | null>(null);
@@ -66,11 +68,14 @@ function GoalColumn({
           <option value="open">Chưa xong</option>
           <option value="done">Đã xong</option>
         </select>
-        <button className="btn primary" onClick={() => setEditor("new")}>
-          <Plus size={16} />
-          Thêm mục tiêu
-        </button>
+        {!locked && (
+          <button className="btn primary" onClick={() => setEditor("new")}>
+            <Plus size={16} />
+            Thêm mục tiêu
+          </button>
+        )}
       </div>
+      {locked && <p className="muted">Kỳ đã khóa · Chỉ xem mục tiêu</p>}
       {query.isPending ? (
         <p>Đang tải mục tiêu…</p>
       ) : query.isError ? (
@@ -102,6 +107,11 @@ function GoalColumn({
                     >
                       {g.title}
                     </h3>
+                    {g.incompleteReason && (
+                      <p className="text-sm text-slate-600 [overflow-wrap:anywhere]">
+                        {g.completionPercent}% · {g.incompleteReason}
+                      </p>
+                    )}
                     {g.note && (
                       <p className="whitespace-pre-wrap break-words text-sm text-slate-600">
                         {g.note}
@@ -119,26 +129,30 @@ function GoalColumn({
                   </div>
                   <div className="desk-goal-actions">
                     <GoalStatus goal={g} />
-                    <div className="flex">
-                      <button
-                        className="grid size-11 place-items-center"
-                        aria-label={"Sửa " + g.title}
-                        onClick={() => setEditor(g)}
-                      >
-                        <Pencil size={16} />
-                      </button>
-                      <button
-                        className="grid size-11 place-items-center"
-                        aria-label={"Xóa " + g.title}
-                        disabled={remove.isPending}
-                        onClick={() => {
-                          if (window.confirm("Xóa mục tiêu “" + g.title + "”?"))
-                            remove.mutate(g.id);
-                        }}
-                      >
-                        <Trash2 size={16} />
-                      </button>
-                    </div>
+                    {!locked && (
+                      <div className="flex">
+                        <button
+                          className="grid size-11 place-items-center"
+                          aria-label={"Sửa " + g.title}
+                          onClick={() => setEditor(g)}
+                        >
+                          <Pencil size={16} />
+                        </button>
+                        <button
+                          className="grid size-11 place-items-center"
+                          aria-label={"Xóa " + g.title}
+                          disabled={remove.isPending}
+                          onClick={() => {
+                            if (
+                              window.confirm("Xóa mục tiêu “" + g.title + "”?")
+                            )
+                              remove.mutate(g.id);
+                          }}
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </li>
               );
@@ -146,9 +160,7 @@ function GoalColumn({
           </ul>
         </>
       )}
-      {remove.isError && (
-        <p role="alert">Chưa xóa được mục tiêu. Vui lòng thử lại.</p>
-      )}
+      {remove.isError && <p role="alert">{remove.error.message}</p>}
       {editor && (
         <GoalEditor
           goal={editor === "new" ? undefined : editor}

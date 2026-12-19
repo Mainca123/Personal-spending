@@ -7,7 +7,7 @@ interface Session {
 }
 export interface Envelope<T> {
   data: T;
-  meta?: { page: number; limit: number; total: number };
+  meta?: { page: number; limit: number; total: number; dailyTotals?: Record<string,number> };
 }
 const hintKey = "gon_user_hint";
 

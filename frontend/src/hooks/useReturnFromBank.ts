@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { apiClient, ApiError } from "../lib/api";
 import { env } from "../lib/env";
 import { refreshResources, usePeriod } from "../lib/data";
-import { dateKey } from "../lib/format";
+import { dateKey, expenseLocked } from "../lib/format";
 import { notify } from "../components/ui";
 import type { Transaction } from "../lib/types";
 export const pendingKey = (user: string) => "pendingTxId:" + user;
@@ -56,6 +56,12 @@ export function useReturnFromBank(user: string) {
             "/transactions/" + encodeURIComponent(pending.id),
           );
           if (!current()) return;
+          if (tx.status === "pending" && expenseLocked(tx.transactionDate)) {
+            localStorage.removeItem(key);
+            setTransaction(null);
+            notify("Giao dịch đang chờ thuộc tháng đã khóa.");
+            return;
+          }
           if (tx.status !== "pending") {
             finish(tx);
             void refreshResources();

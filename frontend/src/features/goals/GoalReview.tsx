@@ -52,7 +52,7 @@ export function GoalReview({
         </p>
       )}
       {!result && (
-        <small>AI nhận tên, ghi chú và tiến độ của nhóm mục tiêu này.</small>
+        <small>AI nhận tên, ghi chú, tiến độ và lý do chưa hoàn thành của nhóm mục tiêu này.</small>
       )}
       <ErrorText error={review.error} />
       {!review.error && !review.isPending && (

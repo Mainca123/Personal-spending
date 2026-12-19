@@ -1,4 +1,4 @@
-import { beforeAll, beforeEach, afterAll, it, expect, vi } from "vitest";
+import { beforeAll, beforeEach, afterAll, it, expect, vi, onTestFinished } from "vitest";
 import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { createServer } from "node:net";
@@ -14,6 +14,12 @@ import type { FastifyInstance, HTTPMethods } from "fastify";
 let pg: EmbeddedPostgres, app: FastifyInstance;
 let stopDatabase: (() => Promise<void>) | undefined;
 let token: string, other: string, category: string, account: string;
+async function calendarOn(date: string) {
+  const api = await import("../src/utils/api.js");
+  const clock = vi.spyOn(api, "today").mockReturnValue(date);
+  onTestFinished(() => { clock.mockRestore(); });
+  return (value: string) => { clock.mockReturnValue(value); };
+}
 const googleClientId = "test-client.apps.googleusercontent.com";
 const googleKey = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const googleJwk = { ...googleKey.publicKey.export({ format: "jwk" }), kid: "test-key" };
@@ -196,7 +202,10 @@ it("backfills legacy users once and uses the configured password only on the fir
       "INSERT INTO users(email, full_name, password_hash) VALUES ($1, 'Test', 'unused')", [email],
     );
     await insert("legacy@example.com");
+    await legacy.query("INSERT INTO goals (user_id,scope,title,is_completed) SELECT id,'long_term','Existing',true FROM users");
     run("migrate", "");
+    expect((await legacy.query("SELECT completion_percent,incomplete_reason FROM goals WHERE title='Existing'")).rows)
+      .toEqual([{completion_percent:100,incomplete_reason:null}]);
     await insert("new@example.com");
     run("migrate", "");
     expect((await legacy.query("SELECT email_verified, token_version FROM users ORDER BY email")).rows)
@@ -392,6 +401,7 @@ it("isolates transactions and related resources between users", async () => {
   await data("DELETE", "/transactions/" + tx.id);
 });
 it("confirms QR once on concurrent webhook deliveries and invalidates cached monthly totals", async () => {
+  await calendarOn("2026-02-01");
   const month = "2026-02";
   const budget = { month, categoryId: null, amountLimit: 100000 };
   await data("POST", "/budgets", budget);
@@ -462,7 +472,7 @@ it("confirms QR once on concurrent webhook deliveries and invalidates cached mon
     "GET",
     "/transactions?month=" + month + "&status=confirmed&direction=out&limit=1",
   );
-  expect(page.json().meta).toEqual({ page: 1, limit: 1, total: 2 });
+  expect(page.json().meta).toEqual({ page: 1, limit: 1, total: 2, dailyTotals: {"2026-02-01":160000} });
   expect(
     (await data("GET", "/budgets?month=" + month)).overall.alertLevel,
   ).toBe("exceeded");
@@ -519,6 +529,7 @@ it("confirms QR once on concurrent webhook deliveries and invalidates cached mon
   }
 });
 it("enforces concurrent daily caps and recalculates bonuses after deletions", async () => {
+  const setDay = await calendarOn("2026-12-01");
   const logDate = "2026-12-03";
   const add = (type: string, date = logDate) =>
     call("POST", "/reflections", {
@@ -527,7 +538,11 @@ it("enforces concurrent daily caps and recalculates bonuses after deletions", as
       content: "Entry",
       ...(type === "bad" ? { improvementPlan: "Cải thiện lần sau" } : {}),
     });
-  for (const date of ["2026-12-01", "2026-12-02"]) await add("good", date);
+  for (const date of ["2026-12-01", "2026-12-02"]) {
+    setDay(date);
+    await add("good", date);
+  }
+  setDay(logDate);
   for (const [type, max] of [
     ["good", 5],
     ["bad", 2],
@@ -552,11 +567,17 @@ it("enforces concurrent daily caps and recalculates bonuses after deletions", as
     (await data("GET", "/reflections/history?month=2026-12"))[2],
   ).toMatchObject({ goodCount: 5, badCount: 2, isComplete: true });
   const second = await data("GET", "/reflections?date=2026-12-02");
-  expect(
-    (await data("DELETE", "/reflections/" + second.good[0].id)).stats,
-  ).toMatchObject({ totalPoints: 45, currentStreak: 1, longestStreak: 1 });
+  const past = "/reflections/" + second.good[0].id;
+  expect((await call("DELETE", past)).statusCode).toBe(403);
+  expect((await call("PATCH", past, {content:"Sửa"})).statusCode).toBe(403);
+  expect((await add("good","2026-12-02")).statusCode).toBe(403);
+  expect((await add("good","2026-12-04")).statusCode).toBe(403);
+  for (const item of journal.good) await data("DELETE", "/reflections/" + item.id);
+  expect((await data("GET", "/reflections?date=" + logDate)).stats)
+    .toMatchObject({ currentStreak: 2, longestStreak: 2 });
 });
 it("scopes goal hierarchy and summary to the owner and selected period", async () => {
+  await calendarOn("2026-12-08");
   const parent = await data("POST", "/goals", {
     scope: "long_term",
     title: "Kế hoạch",
@@ -569,6 +590,14 @@ it("scopes goal hierarchy and summary to the owner and selected period", async (
   };
   expect((await call("POST", "/goals", values, other)).statusCode).toBe(404);
   const child = await data("POST", "/goals", values);
+  const path = "/goals/" + child.id + "/toggle";
+  for (const body of [{completionPercent:-1},{completionPercent:101},{completionPercent:1.2},
+    {completionPercent:30,isCompleted:true},{completionPercent:50,incompleteReason:"  "},{isCompleted:false}])
+    expect((await call("PATCH", path, body)).statusCode).toBeGreaterThanOrEqual(400);
+  expect(await data("PATCH",path,{completionPercent:65,incompleteReason:"  Chưa đủ thời gian  "}))
+    .toMatchObject({completionPercent:65,incompleteReason:"Chưa đủ thời gian",isCompleted:false,completedAt:null});
+  expect((await data("GET", "/goals/summary?date=2026-12-08")).daily)
+    .toMatchObject({completed:0,percent:65});
   expect(
     (
       await data("PATCH", "/goals/" + child.id + "/toggle", {
@@ -577,9 +606,9 @@ it("scopes goal hierarchy and summary to the owner and selected period", async (
     ).completedAt,
   ).toBeTruthy();
   expect(await data("GET", "/goals/summary?date=2026-12-08")).toEqual({
-    daily: { completed: 1, total: 1 },
-    monthly: { completed: 0, total: 0 },
-    longTerm: { completed: 0, total: 1 },
+    daily: { completed: 1, total: 1, percent:100 },
+    monthly: { completed: 0, total: 0, percent:0 },
+    longTerm: { completed: 0, total: 1, percent:0 },
   });
   expect(
     (await call("PATCH", "/goals/" + parent.id, { parentId: child.id }))
@@ -612,6 +641,7 @@ it("keeps account defaults unique and updates budgets after edits and category d
     icon: "bag",
     color: "#123456",
   });
+  await calendarOn("2026-03-31");
   const month = "2026-03",
     categoryId = cat.id;
   const b = await data("POST", "/budgets", {
@@ -640,6 +670,7 @@ it("keeps account defaults unique and updates budgets after edits and category d
 });
 
 it("edits a reflection without changing its points and prevents cross-user changes", async () => {
+  await calendarOn("2026-11-02");
   const missingPlan = await call("POST", "/reflections", {
     type: "bad",
     logDate: "2026-11-02",
@@ -1118,6 +1149,7 @@ it("searches transaction descriptions for literal backslashes, percent signs and
 });
 
 it("only settles recent pending QR codes and supports legacy codes and unnumbered accounts", async () => {
+  await calendarOn("2026-01-02");
   const { pool } = await import("../src/config/db.js");
   const user = await data("GET", "/auth/me");
   const unnumbered = await data("POST", "/banks/accounts", { bankCode: "STB", sepayEnabled: true });
@@ -1181,6 +1213,7 @@ it("avoids extra database round-trips on warm reads and budget writes", async ()
 });
 
 it("refreshes warmed stats, budgets and expense lists immediately after committed writes", async () => {
+  await calendarOn("2027-01-01");
   const month = "2027-01",
     nextMonth = "2027-02";
   const stats = (m: string) => data("GET", "/stats/overview?month=" + m);
@@ -1359,6 +1392,61 @@ it("keeps day, category, previous month and uncategorized totals consistent in l
   } finally { trace.mockRestore(); }
 });
 
+it("locks old months on both sides of edits and totals filtered days across pages in Vietnam time", async () => {
+  const setDay = await calendarOn("2046-12-31");
+  const cat = await data("POST","/categories",{name:"Kỳ khóa", color:"#123456",icon:"tag"});
+  const spend = (when:string, amount:number) => ({
+    description:"Ngày chốt",categoryId:cat.id,transactionDate:when,amount,
+  });
+  const old = await data("POST","/transactions",spend("2046-11-30T16:59:59Z", 99));
+  const plan = await data("POST","/goals",{scope:"long_term",title:"Kế hoạch năm"});
+  const values = {scope:"monthly",title:"Tháng 11",periodKey:"2046-11",parentId:plan.id};
+  const goal = await data("POST","/goals",values);
+  setDay("2047-01-01");
+  const blocked = async (method: HTTPMethods, path:string, body?:object) => {
+    const result = await call(method,path,body);
+    expect(result.statusCode,result.body).toBe(403);
+    expect(result.json().error.code).toBe("PERIOD_LOCKED");
+  };
+  await blocked("POST","/transactions",spend("2046-11-30T16:59:59Z",1));
+  await blocked("PATCH","/transactions/"+old.id,{transactionDate:"2047-01-01T00:00:00Z"});
+  await blocked("DELETE","/transactions/"+old.id);
+  await blocked("DELETE","/categories/"+cat.id);
+  expect((await data("GET","/transactions/"+old.id)).amount).toBe(99);
+  await blocked("POST","/goals",values);
+  await blocked("PATCH","/goals/"+goal.id,{periodKey:"2047-01"});
+  await blocked("PATCH","/goals/"+goal.id+"/toggle",{completionPercent:100});
+  await blocked("DELETE","/goals/"+goal.id);
+  await blocked("DELETE","/goals/"+plan.id);
+  const current = await data("POST","/goals",{...values,periodKey:"2046-12"});
+  await blocked("PATCH","/goals/"+current.id,{periodKey:"2046-11"});
+  await data("PATCH","/goals/"+current.id+"/toggle",{completionPercent:100});
+  const a = await data("POST","/transactions",spend("2046-11-30T17:00:00Z",10));
+  await blocked("PATCH","/transactions/"+a.id,{transactionDate:"2046-11-30T16:59:59Z"});
+  await data("POST","/transactions",spend("2046-12-01T16:59:59Z",20));
+  await data("POST","/transactions",spend("2046-12-01T17:00:00Z",50));
+  await data("POST","/transactions",{...spend("2046-12-01T15:00:00Z",1000),direction:"in"});
+  const pending = await data("POST","/transactions/qr-init",{
+    bankAccountId:account,categoryId:cat.id,qrType:"dynamic",modifiable:false,
+    description:"Chờ",amount:60,recipientBankBin:"970436",recipientAccount:"001122",
+  });
+  const txPath = "/transactions/" + pending.transaction.id;
+  // qr-init uses the database clock rather than this test's simulated January.
+  const { pool } = await import("../src/config/db.js");
+  await pool.query("UPDATE transactions SET transaction_date=$1 WHERE id=$2",
+    ["2046-12-01T16:00:00Z",pending.transaction.id]);
+  const path = "/transactions?month=2046-12&direction=out&limit=1&categoryId="+cat.id;
+  for (const page of [1,2,3,4]) {
+    const response = (await call("GET",path+"&page="+page)).json();
+    expect(response.meta).toMatchObject({total:4,dailyTotals:{"2046-12-01":30,"2046-12-02":50}});
+  }
+  expect((await call("GET",path+"&status=pending")).json().meta.dailyTotals).toEqual({"2046-12-01":0});
+  setDay("2047-02-01");
+  await blocked("PATCH",txPath+"/confirm",{amount:60});
+  await blocked("PATCH",txPath+"/cancel");
+  await blocked("DELETE","/banks/accounts/"+account);
+});
+
 it("requires a current positive review and evidence from the owner's linked goals", async () => {
   const { env } = await import("../src/config/env.js");
   const old = env.NINE_ROUTER_MODEL;
@@ -1434,7 +1522,7 @@ it("requires a current positive review and evidence from the owner's linked goal
     await data("POST", path + "/review", {});
     expect((await finish()).statusCode).toBe(200);
     expect(
-      (await data("PATCH", path + "/toggle", { isCompleted: false }))
+      (await data("PATCH", path + "/toggle", { completionPercent: 80, incompleteReason: "Cần tập thêm" }))
         .isCompleted,
     ).toBe(false);
   } finally {

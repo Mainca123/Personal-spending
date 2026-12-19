@@ -1,9 +1,15 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Badge, Button, Card, Empty, ErrorText } from "../../components/ui";
 import { apiClient, useAuth } from "../../lib/api";
 import { dataKey, useData, usePeriod } from "../../lib/data";
-import { dateTime, money } from "../../lib/format";
+import {
+  dateKey,
+  dateTime,
+  money,
+  expenseLocked,
+  periodLocked,
+} from "../../lib/format";
 import {
   accountLabel,
   type Category,
@@ -14,6 +20,7 @@ import { useDeviceType } from "../../hooks/useDeviceType";
 import { useSearchParams } from "react-router-dom";
 import {
   MobileTransactions,
+  DayHeading,
   MonthPicker,
 } from "../../components/MobileFinance";
 import type { Overview } from "../../lib/types";
@@ -65,6 +72,16 @@ function ExpenseList({ month, initial }: { month: string; initial: string }) {
     accounts = useData<Account[]>("/banks/accounts");
   const rows = tx.data?.data.filter((t) => t.status !== "cancelled") || [],
     total = tx.data?.meta?.total || 0;
+  const days = rows.map((t) => dateKey(new Date(t.transactionDate)));
+  const dailyTotals = tx.data?.meta?.dailyTotals ?? {};
+  if (!tx.data?.meta?.dailyTotals && total <= rows.length) {
+    rows.forEach((t, i) => {
+      const day = days[i];
+      dailyTotals[day] =
+        (dailyTotals[day] ?? 0) +
+        (t.status === "confirmed" && t.direction === "out" ? t.amount : 0);
+    });
+  }
   const cat = (t: Transaction) =>
     cats.data?.find((c) => c.id === t.categoryId)?.name || "Khác";
   const bank = (t: Transaction) => {
@@ -83,7 +100,7 @@ function ExpenseList({ month, initial }: { month: string; initial: string }) {
     };
   };
   const action = (t: Transaction) =>
-    t.status === "pending" ? (
+    expenseLocked(t.transactionDate) ? null : t.status === "pending" ? (
       <Button
         onClick={() => {
           if (user) rememberPending(user, { id: t.id, auto: !!t.trackingCode });
@@ -175,6 +192,9 @@ function ExpenseList({ month, initial }: { month: string; initial: string }) {
             </button>
           </div>
         )}
+        {periodLocked(month) && (
+          <p className="muted">Tháng đã khóa · Chỉ xem khoản chi</p>
+        )}
         <ErrorText error={tx.error || cats.error || accounts.error} />
         {tx.isLoading ? (
           <Empty>Đang tải giao dịch…</Empty>
@@ -182,7 +202,11 @@ function ExpenseList({ month, initial }: { month: string; initial: string }) {
           !rows.length && <Empty>Chưa có giao dịch phù hợp.</Empty>
         )}
         {mobile ? (
-          <MobileTransactions rows={rows} categories={cats.data ?? []} />
+          <MobileTransactions
+            rows={rows}
+            categories={cats.data ?? []}
+            dailyTotals={dailyTotals}
+          />
         ) : (
           !!rows.length && (
             <div className="scroll">
@@ -190,7 +214,7 @@ function ExpenseList({ month, initial }: { month: string; initial: string }) {
                 <thead>
                   <tr>
                     {[
-                      "Ngày giờ",
+                      "Giờ",
                       "Danh mục",
                       "Nội dung",
 
@@ -203,31 +227,54 @@ function ExpenseList({ month, initial }: { month: string; initial: string }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map((t) => {
+                  {rows.map((t, i) => {
                     const tone = txTone(t);
+                    const day = days[i];
                     return (
-                      <tr key={t.id} className={tone.cls}>
-                        <td>{dateTime(t.transactionDate)}</td>
-                        <td>{cat(t)}</td>
-                        <td>
-                          {(t.description !== t.trackingCode && t.description) || t.recipientName || "Khoản chi"}
-                          <BankReference tx={t} />
-                          <small>
-                            {t.bankAccountId
-                              ? bank(t)
-                              : t.source === "manual"
-                                ? "Tiền mặt"
-                                : "Chuyển khoản"}
-                          </small>
-                        </td>
-                        <td>
-                          <Badge className={tone.badge}>
-                            {t.status === "pending" ? statuses.pending : statuses.confirmed}
-                          </Badge>
-                        </td>
-                        <td className={"tx-amount " + tone.cls}>{amount(t)}</td>
-                        <td>{action(t)}</td>
-                      </tr>
+                      <Fragment key={t.id}>
+                        {days[i - 1] !== day && (
+                          <tr className="ledger-day-row">
+                            <th colSpan={6}>
+                              <DayHeading day={day} total={dailyTotals[day]} />
+                            </th>
+                          </tr>
+                        )}
+                        <tr className={tone.cls}>
+                          <td>
+                            {
+                              dateTime(t.transactionDate).match(
+                                /\d{1,2}:\d{2}/,
+                              )?.[0]
+                            }
+                          </td>
+                          <td>{cat(t)}</td>
+                          <td>
+                            {(t.description !== t.trackingCode &&
+                              t.description) ||
+                              t.recipientName ||
+                              "Khoản chi"}
+                            <BankReference tx={t} />
+                            <small>
+                              {t.bankAccountId
+                                ? bank(t)
+                                : t.source === "manual"
+                                  ? "Tiền mặt"
+                                  : "Chuyển khoản"}
+                            </small>
+                          </td>
+                          <td>
+                            <Badge className={tone.badge}>
+                              {t.status === "pending"
+                                ? statuses.pending
+                                : statuses.confirmed}
+                            </Badge>
+                          </td>
+                          <td className={"tx-amount " + tone.cls}>
+                            {amount(t)}
+                          </td>
+                          <td>{action(t)}</td>
+                        </tr>
+                      </Fragment>
                     );
                   })}
                 </tbody>

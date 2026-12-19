@@ -1,9 +1,4 @@
-import {
-  useMutation,
-  useMutationState,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "../../lib/api";
 import { refreshResources } from "../../lib/data";
 
@@ -17,8 +12,10 @@ export interface Goal {
   note: string | null;
   priority: number;
   isCompleted: boolean;
+  completionPercent?: number;
+  incompleteReason?: string | null;
   steps?: { total: number; done: number };
-  milestones?: { total: number; completed: number };
+  milestones?: { total: number; completed: number; percent?: number };
   review?: {
     progress: number;
     ready: boolean;
@@ -39,31 +36,16 @@ export function useGoals(scope?: Scope, period?: string, enabled = true) {
     queryFn: () => apiClient.get<Goal[]>("/goals?" + params),
     enabled,
   });
-  // Keep server-confirmed rows in cache. A later tap takes precedence while
-  // earlier requests for the same row are being sent in order.
-  const pending = useMutationState({
-    filters: {
-      mutationKey: scope ? ["toggle-goal", scope] : ["toggle-goal"],
-      status: "pending",
-    },
-    select: (mutation) =>
-      [
-        mutation.options.mutationKey?.[2],
-        mutation.state.variables as boolean,
-      ] as const,
-  });
-  const latest = new Map(pending);
-  return {
-    ...query,
-    data: !latest.size
-      ? query.data
-      : query.data?.map((row) =>
-          latest.has(row.id)
-            ? { ...row, isCompleted: latest.get(row.id)! }
-            : row,
-        ),
-  };
+  return query;
 }
+export const goalPercent = (goal: Goal) =>
+  goal.isCompleted ? 100 : (goal.completionPercent ?? 0);
+export const averageProgress = (rows: Goal[]) =>
+  rows.length
+    ? Math.round(
+        rows.reduce((sum, goal) => sum + goalPercent(goal), 0) / rows.length,
+      )
+    : 0;
 
 export function useToggle(goal: Goal) {
   const client = useQueryClient();
@@ -71,10 +53,14 @@ export function useToggle(goal: Goal) {
   return useMutation({
     mutationKey: ["toggle-goal", goal.scope, goal.id],
     scope: { id: "toggle-goal-" + goal.id },
-    mutationFn: (done: boolean) =>
-      apiClient.patch<Goal>("/goals/" + goal.id + "/toggle", {
-        isCompleted: done,
-      }),
+    mutationFn: (progress: {
+      completionPercent: number;
+      incompleteReason: string | null;
+    }) =>
+      apiClient.patch<Goal>(
+        "/goals/" + goal.id + "/toggle",
+        progress.completionPercent === 100 ? { isCompleted: true } : progress,
+      ),
     onMutate: () =>
       Promise.all([
         client.cancelQueries(filter),

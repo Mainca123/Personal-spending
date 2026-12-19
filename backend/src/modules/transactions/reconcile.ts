@@ -1,5 +1,6 @@
 import { and, eq, gte, inArray, isNull, isNotNull, sql } from "drizzle-orm";
 import type { Tx } from "../../config/db.js";
+import { expenseCutoff } from "../../utils/periods.js";
 import { transactions as t } from "../../db/schema.js";
 
 // A fixed payment memo cannot carry our tracking code. Only pair receipts
@@ -26,6 +27,7 @@ export async function findReceipt(
     .where(
       and(
         eq(t.userId, userId),
+        gte(t.transactionDate, expenseCutoff()),
         eq(t.bankAccountId, bankId),
         eq(t.sepayReference, reference),
         eq(t.amount, amount),
