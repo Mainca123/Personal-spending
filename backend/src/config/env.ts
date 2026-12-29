@@ -34,6 +34,8 @@ const config = z
     NINE_ROUTER_BASE_URL: z.url({ protocol: /^https?$/ }).default("http://127.0.0.1:20128/v1"),
     NINE_ROUTER_API_KEY: z.string().trim().default(""),
     NINE_ROUTER_MODEL: z.string().trim().default(""),
+    OCR_SPACE_API_KEY: z.string().trim().default(""),
+    OCR_SPACE_ENDPOINT: z.url({ protocol: /^https?$/ }).default("https://api.ocr.space/parse/image"),
     RESEND_API_KEY: z.string().trim().default(""),
     MAIL_FROM: z.string().trim().default(""),
     COOKIE_SECURE: flag,

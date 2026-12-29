@@ -25,8 +25,14 @@ import {
 } from "../../components/MobileFinance";
 import type { Overview } from "../../lib/types";
 import { ExpenseForm } from "./ExpenseForm";
+import { ReceiptDetailsContent } from "./ReceiptDetailsBox";
 import { BankReference } from "../../components/BankReference";
 import { checkPending, rememberPending } from "../../hooks/useReturnFromBank";
+import {
+  hasReceiptDetails,
+  isEditableExpense,
+  receiptSummaryLabel,
+} from "../../lib/receiptImage";
 const statuses = {
   confirmed: "Đã ghi nhận",
   pending: "Chờ xác nhận",
@@ -53,6 +59,7 @@ function ExpenseList({ month, initial }: { month: string; initial: string }) {
     [term, setTerm] = useState(""),
     [page, setPage] = useState(1);
   const [editing, setEditing] = useState<Transaction | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const params = new URLSearchParams({
     month,
     direction: "out",
@@ -109,7 +116,7 @@ function ExpenseList({ month, initial }: { month: string; initial: string }) {
       >
         Kiểm tra
       </Button>
-    ) : t.source === "manual" ? (
+    ) : isEditableExpense(t.source) ? (
       <Button onClick={() => setEditing(t)}>Sửa</Button>
     ) : null;
   return (
@@ -257,10 +264,26 @@ function ExpenseList({ month, initial }: { month: string; initial: string }) {
                             <small>
                               {t.bankAccountId
                                 ? bank(t)
-                                : t.source === "manual"
+                                : isEditableExpense(t.source)
                                   ? "Tiền mặt"
                                   : "Chuyển khoản"}
                             </small>
+                            {hasReceiptDetails(t.receiptDetails) && (
+                              <button
+                                type="button"
+                                className="receipt-inline-trigger"
+                                aria-expanded={expandedId === t.id}
+                                onClick={() =>
+                                  setExpandedId((cur) =>
+                                    cur === t.id ? null : t.id,
+                                  )
+                                }
+                              >
+                                {expandedId === t.id
+                                  ? `Ẩn chi tiết (${receiptSummaryLabel(t.receiptDetails)})`
+                                  : `Xem chi tiết (${receiptSummaryLabel(t.receiptDetails)})`}
+                              </button>
+                            )}
                           </td>
                           <td>
                             <Badge className={tone.badge}>
@@ -274,6 +297,16 @@ function ExpenseList({ month, initial }: { month: string; initial: string }) {
                           </td>
                           <td>{action(t)}</td>
                         </tr>
+                        {expandedId === t.id &&
+                          hasReceiptDetails(t.receiptDetails) && (
+                            <tr className="receipt-detail-row">
+                              <td colSpan={6}>
+                                <ReceiptDetailsContent
+                                  details={t.receiptDetails}
+                                />
+                              </td>
+                            </tr>
+                          )}
                       </Fragment>
                     );
                   })}

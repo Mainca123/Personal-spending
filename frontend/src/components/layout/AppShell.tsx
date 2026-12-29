@@ -33,7 +33,7 @@ import { usePeriod } from "../../lib/data";
 import { periodLocked } from "../../lib/format";
 import { Button } from "../ui";
 import { BrandIcon } from "../BrandIcon";
-import { ExpenseForm } from "../../features/expenses/ExpenseForm";
+import { AddExpenseFlow } from "../../features/expenses/AddExpenseFlow";
 import { ReturnDialog } from "../../features/qr-scanner/ReturnDialog";
 
 const items = [
@@ -312,7 +312,7 @@ export default function AppShell() {
         )}
       </div>
       {mobile && <MobileBottomNav add={() => setAdd(true)} quick={quick} />}
-      {add && <ExpenseForm close={() => setAdd(false)} />}
+      {add && <AddExpenseFlow close={() => setAdd(false)} />}
     </div>
   );
 }

@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { Camera, Loader2 } from "lucide-react";
 import { CategoryMark } from "../../components/CategoryMark";
 import { useDeviceType } from "../../hooks/useDeviceType";
 import { usePeriod } from "../../lib/data";
@@ -12,16 +13,27 @@ import { apiClient, useAuth } from "../../lib/api";
 import { updateExpenseLists } from "./cache";
 import { inputDate } from "../../lib/format";
 import {
+  compressReceiptImage,
+  hasReceiptDetails,
+} from "../../lib/receiptImage";
+import { ReceiptDetailsEditor } from "./ReceiptDetailsBox";
+import {
   accountLabel,
   type Category,
   type Account,
+  type ReceiptDetails,
+  type ScannedReceipt,
   type Transaction,
 } from "../../lib/types";
 export function ExpenseForm({
   item,
+  initialReceiptFile,
+  showReceiptScan = false,
   close,
 }: {
   item?: Transaction;
+  initialReceiptFile?: File;
+  showReceiptScan?: boolean;
   close: () => void;
 }) {
   const cats = useData<Category[]>("/categories"),
@@ -29,25 +41,110 @@ export function ExpenseForm({
   const [amount, setAmount] = useState(item ? String(item.amount) : "");
   const { mobile } = useDeviceType();
   const [category, setCategory] = useState(item?.categoryId ?? "");
+  const [description, setDescription] = useState(item?.description ?? "");
+  const [receiptDetails, setReceiptDetails] = useState<ReceiptDetails | null>(
+    item?.receiptDetails ?? null,
+  );
+  const [source, setSource] = useState<"manual" | "receipt_scan">(
+    item?.source === "receipt_scan" ? "receipt_scan" : "manual",
+  );
+  const [scanning, setScanning] = useState(false);
+  const [scanError, setScanError] = useState<Error | null>(null);
+  const [scanNotice, setScanNotice] = useState("");
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const startedInitialScan = useRef(false);
   const user = useAuth((s) => s.session?.user.id);
   const initialLocal = inputDate(
     item ? new Date(item.transactionDate) : new Date(),
   );
   const [initialDate, initialTime] = initialLocal.split("T");
   const [initialHour, initialMinute] = initialTime.split(":");
+  const [datePart, setDatePart] = useState(initialDate);
   const [hour, setHour] = useState(initialHour);
   const [minute, setMinute] = useState(initialMinute);
+  const [timePart, setTimePart] = useState(initialTime);
+  async function handleReceiptFile(file?: File) {
+    if (!file) return;
+    setScanning(true);
+    setScanError(null);
+    setScanNotice("");
+    try {
+      const image = await compressReceiptImage(file);
+      const scanned = await apiClient.post<ScannedReceipt>(
+        "/transactions/scan-receipt",
+        { image },
+      );
+      if (scanned.amount > 0) setAmount(String(scanned.amount));
+      if (scanned.description) setDescription(scanned.description);
+      if (scanned.categoryId) setCategory(scanned.categoryId);
+      if (scanned.transactionDate) {
+        const [d, t] = scanned.transactionDate.split("T");
+        if (d && d >= firstOpenMonth() + "-01") {
+          setDatePart(d);
+          if (t && /^\d{2}:\d{2}$/.test(t)) {
+            const [h, m] = t.split(":");
+            setHour(h);
+            setMinute(m);
+            setTimePart(t);
+          }
+        }
+      }
+      setReceiptDetails(scanned.receiptDetails);
+      setSource("receipt_scan");
+      const itemCount = scanned.receiptDetails?.items?.length ?? 0;
+      setScanNotice(
+        itemCount > 0
+          ? `Đã quét hóa đơn (${itemCount} món đã lưu ẩn vào chi tiết). Kiểm tra lại rồi bấm Lưu.`
+          : "Đã điền thông tin từ hóa đơn. Kiểm tra lại rồi bấm Lưu.",
+      );
+    } catch (err) {
+      setScanError(
+        err instanceof Error
+          ? err
+          : new Error("Không thể quét hóa đơn. Vui lòng thử lại."),
+      );
+    } finally {
+      setScanning(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  }
+  useEffect(() => {
+    if (!initialReceiptFile || startedInitialScan.current) return;
+    startedInitialScan.current = true;
+    void handleReceiptFile(initialReceiptFile);
+  }, [initialReceiptFile]);
   const save = useWrite(
     (f: FormData) => {
-      const datePart = String(f.get("datePart"));
-      const timePart = f.get("timePart") ?? hour + ":" + minute;
+      const chosenDate = datePart || String(f.get("datePart"));
+      const chosenTime = mobile ? hour + ":" + minute : timePart;
+      const cleanedDetails = hasReceiptDetails(receiptDetails)
+        ? {
+            ...(receiptDetails.merchant?.trim()
+              ? { merchant: receiptDetails.merchant.trim() }
+              : {}),
+            items: receiptDetails.items
+              .filter((x) => x.name.trim().length > 0)
+              .map((x) => ({
+                name: x.name.trim(),
+                ...(x.quantity && x.quantity !== 1
+                  ? { quantity: x.quantity }
+                  : {}),
+                amount: Math.max(0, Math.round(x.amount)),
+              })),
+            ...(receiptDetails.note?.trim()
+              ? { note: receiptDetails.note.trim() }
+              : {}),
+          }
+        : null;
       const body = {
         amount: Number(amount),
         direction: "out" as const,
         categoryId: f.get("categoryId"),
         bankAccountId: f.get("bankAccountId") || (item ? null : undefined),
-        description: f.get("description"),
-        transactionDate: new Date(`${datePart}T${timePart}`).toISOString(),
+        description: description.trim(),
+        receiptDetails: cleanedDetails,
+        ...(!item ? { source } : {}),
+        transactionDate: new Date(`${chosenDate}T${chosenTime}`).toISOString(),
       };
       return item
         ? apiClient.patch<Transaction>("/transactions/" + item.id, body)
@@ -72,7 +169,7 @@ export function ExpenseForm({
       if (user && item) updateExpenseLists(user, item);
     },
   );
-  const busy = save.isPending || remove.isPending;
+  const busy = save.isPending || remove.isPending || scanning;
   return (
     <AdaptiveDialog
       title={item ? "Sửa khoản chi" : "Ghi khoản chi"}
@@ -88,6 +185,39 @@ export function ExpenseForm({
         }}
       >
         <div className={mobile ? "pocket-fields" : "contents"}>
+          {!item && showReceiptScan && (
+            <div className="receipt-scan-bar">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                hidden
+                disabled={busy}
+                onChange={(e) => handleReceiptFile(e.currentTarget.files?.[0])}
+              />
+              <button
+                type="button"
+                className="receipt-scan-btn"
+                disabled={busy}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                {scanning ? (
+                  <Loader2 size={17} className="spin" />
+                ) : (
+                  <Camera size={17} />
+                )}
+                <span>
+                  {scanning
+                    ? "Đang đọc & phân tích hóa đơn…"
+                    : "Quét ảnh hóa đơn khác"}
+                </span>
+              </button>
+              {scanNotice && (
+                <small className="receipt-scan-ok">{scanNotice}</small>
+              )}
+              <ErrorText error={scanError} />
+            </div>
+          )}
           <CurrencyInput
             autoFocus={!mobile}
             value={amount}
@@ -172,10 +302,16 @@ export function ExpenseForm({
             <input
               name="description"
               placeholder="Ví dụ: Cơm trưa"
-              defaultValue={item?.description}
+              value={description}
+              onChange={(e) => setDescription(e.currentTarget.value)}
               maxLength={500}
             />
           </label>
+          <ReceiptDetailsEditor
+            details={receiptDetails}
+            onChange={setReceiptDetails}
+            disabled={busy}
+          />
           <div className="field-group">
             <span className="field-label">
               {mobile ? "Ngày giờ (24h)" : "Ngày và giờ chi"}
@@ -187,7 +323,8 @@ export function ExpenseForm({
                 min={firstOpenMonth() + "-01"}
                 type="date"
                 required
-                defaultValue={initialDate}
+                value={datePart}
+                onChange={(e) => setDatePart(e.currentTarget.value)}
                 className="tw-date"
               />
               {mobile ? (
@@ -197,6 +334,7 @@ export function ExpenseForm({
                   onChange={(h, m) => {
                     setHour(h);
                     setMinute(m);
+                    setTimePart(`${h}:${m}`);
                   }}
                 />
               ) : (
@@ -205,7 +343,16 @@ export function ExpenseForm({
                   required
                   aria-label="Giờ chi"
                   name="timePart"
-                  defaultValue={initialTime}
+                  value={timePart}
+                  onChange={(e) => {
+                    const val = e.currentTarget.value;
+                    setTimePart(val);
+                    const [h, m] = val.split(":");
+                    if (h && m) {
+                      setHour(h);
+                      setMinute(m);
+                    }
+                  }}
                 />
               )}
             </div>

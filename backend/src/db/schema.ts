@@ -240,6 +240,11 @@ export const transactions = pgTable(
     direction: varchar("direction", { length: 10 }).notNull().default("out"),
     amount: bigint("amount", { mode: "number" }).notNull(),
     description: varchar("description", { length: 500 }).notNull().default(""),
+    receiptDetails: jsonb("receipt_details").$type<{
+      merchant?: string;
+      items: Array<{ name: string; quantity?: number; amount: number }>;
+      note?: string;
+    } | null>(),
     recipientBankBin: varchar("recipient_bank_bin", { length: 10 }),
     recipientAccount: varchar("recipient_account", { length: 40 }),
     recipientName: varchar("recipient_name", { length: 120 }),
@@ -263,7 +268,7 @@ export const transactions = pgTable(
     check("transactions_amount_check", sql`amount >= 0`),
     check(
       "transactions_source_check",
-      sql`source IN ('manual', 'qr_static', 'qr_dynamic', 'sepay_webhook')`,
+      sql`source IN ('manual', 'receipt_scan', 'qr_static', 'qr_dynamic', 'sepay_webhook')`,
     ),
     check(
       "transactions_status_check",

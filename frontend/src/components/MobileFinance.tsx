@@ -12,9 +12,15 @@ import { usePeriod } from "../lib/data";
 import { dateKey, dateTime, money, expenseLocked } from "../lib/format";
 import type { Budget, Category, Transaction } from "../lib/types";
 import { useAuth } from "../lib/api";
-import { AdaptiveDialog } from "./ui";
+import { AdaptiveDialog, Button } from "./ui";
 import { checkPending, rememberPending } from "../hooks/useReturnFromBank";
 import { ExpenseForm } from "../features/expenses/ExpenseForm";
+import { ReceiptDetailsView } from "../features/expenses/ReceiptDetailsBox";
+import {
+  hasReceiptDetails,
+  isEditableExpense,
+  receiptSummaryLabel,
+} from "../lib/receiptImage";
 
 export function MonthPicker() {
   const month = usePeriod((s) => s.month);
@@ -96,6 +102,7 @@ export function MobileTransactions({
   compact?: boolean;
 }) {
   const [selected, select] = useState<Transaction>();
+  const [editing, setEditing] = useState<Transaction>();
   const user = useAuth((s) => s.session!.user.id);
   const groups = new Map<string, Transaction[]>();
   for (const t of rows) {
@@ -132,9 +139,11 @@ export function MobileTransactions({
                 ? "Chi tiết"
                 : t.status === "pending"
                   ? "Kiểm tra"
-                  : t.source === "manual"
-                    ? "Sửa"
-                    : "Chi tiết";
+                  : hasReceiptDetails(t.receiptDetails)
+                    ? "Chi tiết"
+                    : isEditableExpense(t.source)
+                      ? "Sửa"
+                      : "Chi tiết";
               const name =
                 (t.description !== t.trackingCode && t.description) ||
                 t.recipientName ||
@@ -156,6 +165,9 @@ export function MobileTransactions({
                     {!compact && <BankReference tx={t} />}
                     <small>
                       {c?.name || "Khác"} · {when}
+                      {hasReceiptDetails(t.receiptDetails)
+                        ? ` · ${receiptSummaryLabel(t.receiptDetails)}`
+                        : ""}
                     </small>
                     {t.status === "pending" && (
                       <small className="pocket-status">
@@ -174,7 +186,8 @@ export function MobileTransactions({
         </section>
       ))}
       {selected &&
-        (selected.source === "manual" &&
+        (isEditableExpense(selected.source) &&
+        !hasReceiptDetails(selected.receiptDetails) &&
         !expenseLocked(selected.transactionDate) ? (
           <ExpenseForm item={selected} close={() => select(undefined)} />
         ) : (
@@ -182,7 +195,7 @@ export function MobileTransactions({
             title="Chi tiết khoản chi"
             onClose={() => select(undefined)}
           >
-            <div className="pocket-copy">
+            <div className="pocket-copy receipt-detail-dialog">
               <h2>{money(selected.amount)}</h2>
               <p>
                 {(selected.description !== selected.trackingCode &&
@@ -199,9 +212,26 @@ export function MobileTransactions({
               )}
               {selected.recipientName && <p>{selected.recipientName}</p>}
               {selected.recipientAccount && <p>{selected.recipientAccount}</p>}
+              <ReceiptDetailsView details={selected.receiptDetails} />
+              {isEditableExpense(selected.source) &&
+                !expenseLocked(selected.transactionDate) && (
+                  <Button
+                    type="button"
+                    onClick={() => {
+                      const target = selected;
+                      select(undefined);
+                      setEditing(target);
+                    }}
+                  >
+                    Sửa khoản chi
+                  </Button>
+                )}
             </div>
           </AdaptiveDialog>
         ))}
+      {editing && (
+        <ExpenseForm item={editing} close={() => setEditing(undefined)} />
+      )}
     </>
   );
 }

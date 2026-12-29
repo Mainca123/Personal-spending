@@ -7,6 +7,11 @@ import { env } from "../../config/env.js";
 import { invalidate } from "../../config/cache.js";
 import { transactions as t } from "../../db/schema.js";
 import { findReceipt } from "./reconcile.js";
+import {
+  normalizeReceiptDetails,
+  receiptDetailsSchema,
+  scanReceiptImage,
+} from "./receipt.js";
 import { requireOpenPeriod } from "../../utils/periods.js";
 import type { Tx } from "../../config/db.js";
 import {
@@ -29,6 +34,7 @@ const fields = {
   categoryId: z.uuid().nullable(),
   bankAccountId: z.uuid().nullable(),
   description: z.string().max(500),
+  receiptDetails: receiptDetailsSchema.nullable().optional(),
   transactionDate: z.iso
     .datetime({ offset: true })
     .transform((v) => new Date(v)),
@@ -82,6 +88,10 @@ export function transactionRoutes(app: FastifyInstance) {
         ? or(
             ilike(t.description, containsLiteral(q.search)),
             ilike(t.sepayReference, containsLiteral(q.search)),
+            ilike(
+              sql`coalesce(${t.receiptDetails}::text, '')`,
+              containsLiteral(q.search),
+            ),
           )
         : undefined,
       q.month
@@ -137,22 +147,42 @@ export function transactionRoutes(app: FastifyInstance) {
   app.get(path + "/:id", async (req) =>
     ok(required((await db.select().from(t).where(owner(req)))[0])),
   );
+  app.post(
+    path + "/scan-receipt",
+    { bodyLimit: 1_500_000 },
+    async (req) => {
+      const { image } = z
+        .strictObject({
+          image: z.string().min(30).max(1_450_000),
+        })
+        .parse(req.body);
+      return ok(await scanReceiptImage(uid(req), image));
+    },
+  );
   app.post(path, async (req) => {
     const values = z
       .strictObject({
         ...fields,
         bankAccountId: fields.bankAccountId.optional(),
         direction: direction.optional(),
+        source: z.enum(["manual", "receipt_scan"]).optional(),
         transactionDate: fields.transactionDate.optional(),
       })
       .parse(req.body);
     requireOpenPeriod(values.transactionDate);
+    const { source, receiptDetails, ...rest } = values;
+    const normalizedDetails = normalizeReceiptDetails(receiptDetails);
     const row = await db.transaction(async (tx) => {
-      await checkLinks(tx, uid(req), values);
+      await checkLinks(tx, uid(req), rest);
       return (
         await tx
           .insert(t)
-          .values({ ...values, userId: uid(req), source: "manual" })
+          .values({
+            ...rest,
+            receiptDetails: normalizedDetails,
+            userId: uid(req),
+            source: source ?? "manual",
+          })
           .returning()
       )[0];
     });
@@ -226,15 +256,22 @@ export function transactionRoutes(app: FastifyInstance) {
   });
   app.patch(path + "/:id", async (req) => {
     const values = patch({ ...fields, direction }).parse(req.body);
+    const normalizedValues =
+      "receiptDetails" in values
+        ? {
+            ...values,
+            receiptDetails: normalizeReceiptDetails(values.receiptDetails),
+          }
+        : values;
     const row = await db.transaction(async (tx) => {
       await editableExpense(tx, req);
-      requireOpenPeriod(values.transactionDate);
-      await checkLinks(tx, uid(req), values);
+      requireOpenPeriod(normalizedValues.transactionDate);
+      await checkLinks(tx, uid(req), normalizedValues);
       return required(
         (
           await tx
             .update(t)
-            .set({ ...values, updatedAt: new Date() })
+            .set({ ...normalizedValues, updatedAt: new Date() })
             .where(owner(req))
             .returning()
         )[0],

@@ -47,12 +47,30 @@ export interface Budgets {
   overall: Budget | null;
   byCategory: Budget[];
 }
+export interface ReceiptItem {
+  name: string;
+  quantity?: number;
+  amount: number;
+}
+export interface ReceiptDetails {
+  merchant?: string;
+  items: ReceiptItem[];
+  note?: string;
+}
+export interface ScannedReceipt {
+  amount: number;
+  description: string;
+  categoryId: string | null;
+  transactionDate: string | null;
+  receiptDetails: ReceiptDetails | null;
+}
 export interface Transaction {
   id: string;
   categoryId: string | null;
   bankAccountId: string | null;
   amount: number;
   description: string;
+  receiptDetails?: ReceiptDetails | null;
   transactionDate: string;
   direction: "in" | "out";
   status: "confirmed" | "pending" | "cancelled";

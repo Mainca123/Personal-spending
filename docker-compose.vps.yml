@@ -12,6 +12,8 @@ services:
     image: ghcr.io/mainca123/personal-spending-backend:latest
     container_name: gon-api
     restart: unless-stopped
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       NODE_ENV: production
       HOST: 0.0.0.0
@@ -41,6 +43,7 @@ services:
       NINE_ROUTER_BASE_URL: ${NINE_ROUTER_BASE_URL:-http://host.docker.internal:20128/v1}
       NINE_ROUTER_MODEL: ${NINE_ROUTER_MODEL:-}
       NINE_ROUTER_API_KEY: ${NINE_ROUTER_API_KEY:-}
+      OCR_SPACE_API_KEY: ${OCR_SPACE_API_KEY:-}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       MAIL_FROM: ${MAIL_FROM:-}
     networks:

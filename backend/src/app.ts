@@ -112,6 +112,8 @@ export async function buildApp(
       max: (req) => {
         if (req.routeOptions.url === "/api/webhooks/sepay")
           return env.RATE_LIMIT_WEBHOOK_MAX;
+        if (req.routeOptions.url === "/api/v1/transactions/scan-receipt")
+          return 10;
         if (
           req.routeOptions.url?.startsWith("/api/v1/auth/") &&
           !req.routeOptions.config.personal

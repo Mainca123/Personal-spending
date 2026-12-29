@@ -36,12 +36,118 @@ jobs:
             ghcr.io/${{ env.OWNER }}/personal-spending-backend:latest
             ghcr.io/${{ env.OWNER }}/personal-spending-backend:${{ github.sha }}
 
-      - name: Trigger Portainer Webhook (if configured)
+      - name: Auto-redeploy Backend on Portainer
+        shell: bash
         env:
+          PORTAINER_URL: ${{ secrets.PORTAINER_URL || 'https://portainer.mainca-it.duckdns.org' }}
+          PORTAINER_API_KEY: ${{ secrets.PORTAINER_API_KEY }}
+          PORTAINER_STACK_NAME: ${{ secrets.PORTAINER_STACK_NAME }}
           PORTAINER_WEBHOOK_URL: ${{ secrets.PORTAINER_WEBHOOK_URL }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE_REPO: ghcr.io/${{ env.OWNER }}/personal-spending-backend
         run: |
+          set -euo pipefail
+
+          # Option 1: Portainer Business Edition Webhook (if configured)
           if [ -n "$PORTAINER_WEBHOOK_URL" ]; then
+            echo "Triggering Portainer Webhook..."
             curl -fsSL -X POST "$PORTAINER_WEBHOOK_URL"
-          else
-            echo "PORTAINER_WEBHOOK_URL not set, skipping."
+            echo "Webhook triggered successfully."
+            exit 0
           fi
+
+          # Option 2: Portainer Community Edition (CE) REST API (100% free)
+          if [ -z "$PORTAINER_API_KEY" ]; then
+            echo "Neither PORTAINER_API_KEY nor PORTAINER_WEBHOOK_URL is set, skipping redeploy."
+            exit 0
+          fi
+
+          BASE_URL="${PORTAINER_URL%/}"
+
+          echo "Fetching stacks from Portainer..."
+          STACKS_JSON=$(curl -fsSL \
+            -H "X-API-Key: $PORTAINER_API_KEY" \
+            "$BASE_URL/api/stacks")
+
+          STACK_ID=""
+          ENDPOINT_ID=""
+          STACK_NAME=""
+          STACK_FILE_CONTENT=""
+
+          if [ -n "$PORTAINER_STACK_NAME" ]; then
+            MATCH=$(jq -c --arg name "$PORTAINER_STACK_NAME" '[.[]? | select(.Name == $name)][0] // empty' <<< "$STACKS_JSON")
+            if [ -n "$MATCH" ]; then
+              STACK_ID=$(jq -r '.Id' <<< "$MATCH")
+              ENDPOINT_ID=$(jq -r '.EndpointId' <<< "$MATCH")
+              STACK_NAME=$(jq -r '.Name' <<< "$MATCH")
+              STACK_FILE_CONTENT=$(curl -fsSL \
+                -H "X-API-Key: $PORTAINER_API_KEY" \
+                "$BASE_URL/api/stacks/$STACK_ID/file" | jq -r '.StackFileContent')
+            fi
+          else
+            # Auto-detect the stack that runs gon-api / personal-spending-backend
+            while IFS= read -r row; do
+              CANDIDATE_ID=$(jq -r '.Id' <<< "$row")
+              CANDIDATE_EP=$(jq -r '.EndpointId' <<< "$row")
+              CANDIDATE_NAME=$(jq -r '.Name' <<< "$row")
+              FILE_CONTENT=$(curl -fsSL \
+                -H "X-API-Key: $PORTAINER_API_KEY" \
+                "$BASE_URL/api/stacks/$CANDIDATE_ID/file" | jq -r '.StackFileContent // ""')
+              if grep -Eq 'personal-spending-backend|container_name:[[:space:]]*gon-api' <<< "$FILE_CONTENT"; then
+                STACK_ID="$CANDIDATE_ID"
+                ENDPOINT_ID="$CANDIDATE_EP"
+                STACK_NAME="$CANDIDATE_NAME"
+                STACK_FILE_CONTENT="$FILE_CONTENT"
+                break
+              fi
+            done < <(jq -c '.[]?' <<< "$STACKS_JSON")
+          fi
+
+          if [ -z "$STACK_ID" ]; then
+            echo "::error::Could not find Portainer stack for gon-api. Set PORTAINER_STACK_NAME secret if needed."
+            exit 1
+          fi
+
+          echo "Found stack '$STACK_NAME' (ID=$STACK_ID, EndpointID=$ENDPOINT_ID)."
+
+          # Pull the latest image via Portainer's Docker API proxy (supports both public & private GHCR)
+          echo "Pulling latest image $IMAGE_REPO:latest on VPS..."
+          REGISTRY_AUTH=$(jq -nc \
+            --arg u "$GHCR_USER" \
+            --arg p "$GHCR_TOKEN" \
+            '{username: $u, password: $p, serveraddress: "ghcr.io"}' | base64 -w0)
+
+          PULL_LOG=$(curl -fsSL -X POST \
+            -H "X-API-Key: $PORTAINER_API_KEY" \
+            -H "X-Registry-Auth: $REGISTRY_AUTH" \
+            "$BASE_URL/api/endpoints/$ENDPOINT_ID/docker/images/create?fromImage=$IMAGE_REPO&tag=latest")
+
+          if grep -q '"errorDetail"' <<< "$PULL_LOG"; then
+            echo "::error::Failed to pull image on VPS:"
+            tail -n 5 <<< "$PULL_LOG"
+            exit 1
+          fi
+          echo "Image pulled successfully."
+
+          # Preserve existing stack environment variables & compose content, then redeploy
+          STACK_ENV=$(jq -c --argjson id "$STACK_ID" '(.[]? | select(.Id == $id) | .Env) // []' <<< "$STACKS_JSON")
+
+          echo "Redeploying stack '$STACK_NAME'..."
+          HTTP_CODE=$(jq -nc \
+            --arg file "$STACK_FILE_CONTENT" \
+            --argjson env "$STACK_ENV" \
+            '{stackFileContent: $file, env: $env, pullImage: true, prune: true}' \
+            | curl -sS -o /tmp/portainer_redeploy.json -w "%{http_code}" -X PUT \
+              -H "X-API-Key: $PORTAINER_API_KEY" \
+              -H "Content-Type: application/json" \
+              --data-binary @- \
+              "$BASE_URL/api/stacks/$STACK_ID?endpointId=$ENDPOINT_ID")
+
+          if [ "$HTTP_CODE" -lt 200 ] || [ "$HTTP_CODE" -ge 300 ]; then
+            echo "::error::Portainer redeploy failed (HTTP $HTTP_CODE):"
+            jq -r '.message // .details // .' /tmp/portainer_redeploy.json || true
+            exit 1
+          fi
+
+          echo "Stack '$STACK_NAME' redeployed successfully (HTTP $HTTP_CODE)!"
