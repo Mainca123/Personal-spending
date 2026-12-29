@@ -29,10 +29,23 @@ const nonNegativeVnd = z
   })
   .pipe(z.number().int().min(0).max(1_000_000_000_000));
 
+const signedVnd = z
+  .union([z.number(), z.string().trim()])
+  .transform((v) => {
+    if (typeof v === "number") return Math.round(v);
+    const trimmed = v.trim();
+    const neg = trimmed.startsWith("-");
+    const digits = trimmed.replace(/[^\d]/g, "");
+    if (!digits) return 0;
+    const val = Number(digits);
+    return neg ? -val : val;
+  })
+  .pipe(z.number().int().min(-1_000_000_000_000).max(1_000_000_000_000));
+
 export const receiptItemSchema = z.strictObject({
   name: z.string().trim().min(1).max(160),
   quantity: z.coerce.number().positive().max(10000).optional(),
-  amount: z.coerce.number().int().min(0).max(1_000_000_000_000),
+  amount: z.coerce.number().int().min(-1_000_000_000_000).max(1_000_000_000_000),
 });
 
 export const receiptDetailsSchema = z.strictObject({
@@ -56,7 +69,7 @@ export function normalizeReceiptDetails(
       ...(item.quantity && item.quantity !== 1
         ? { quantity: Number(item.quantity) }
         : {}),
-      amount: Math.max(0, Math.round(Number(item.amount) || 0)),
+      amount: Math.round(Number(item.amount) || 0),
     }))
     .filter((item) => item.name.length > 0)
     .slice(0, 50);
@@ -262,7 +275,7 @@ const aiReceiptSchema = z.object({
           .max(160)
           .transform((s) => s.replace(/[\r\n\t]+/g, " ")),
         quantity: optionalNumber,
-        amount: nonNegativeVnd.optional().default(0),
+        amount: signedVnd.optional().default(0),
       }),
     )
     .optional()
@@ -302,7 +315,19 @@ export function normalizeParsedReceipt(
     (sum, item) => sum + item.amount,
     0,
   );
-  const amount = raw.totalAmount > 0 ? raw.totalAmount : itemsSum;
+  const amount = raw.totalAmount > 0 ? raw.totalAmount : Math.max(0, itemsSum);
+
+  // Ensure sum(items) always matches the main total amount exactly.
+  if (details && details.items.length > 0 && amount > 0 && itemsSum !== amount) {
+    const diff = amount - itemsSum;
+    details.items = [
+      ...details.items.slice(0, 49),
+      {
+        name: diff > 0 ? "Thuế / Phí / Chênh lệch" : "Giảm giá / Điều chỉnh",
+        amount: diff,
+      },
+    ];
+  }
 
   const description =
     raw.description ||
@@ -335,7 +360,7 @@ const RECEIPT_AI_INSTRUCTION = [
   "- description: tiêu đề ngắn gọn cho khoản chi (ưu tiên tên cửa hàng hoặc mô tả ngắn, tối đa 80 ký tự).",
   "- categoryIndex: số nguyên index của danh mục phù hợp nhất trong danh sách categories gửi kèm, hoặc null nếu không chắc.",
   "- transactionDate: chuỗi YYYY-MM-DDTHH:mm theo giờ Việt Nam nếu trên hóa đơn có ngày giờ, ngược lại null.",
-  "- items: mảng các món/mặt hàng nhỏ [{name, quantity, amount}] (sửa lỗi chính tả OCR rõ ràng; quantity là số lượng nếu >1; amount là thành tiền VNĐ nguyên >= 0; không đưa dòng tổng cộng/tiền thối vào items).",
+  "- items: mảng các món/mặt hàng nhỏ [{name, quantity, amount}] (sửa lỗi chính tả OCR rõ ràng; quantity là số lượng nếu >1; amount là thành tiền VNĐ nguyên; tổng toàn bộ amount trong items PHẢI bằng đúng totalAmount — nếu có giảm giá/VAT/phí ship thì thêm dòng điều chỉnh tương ứng với số âm cho giảm giá; không đưa dòng tổng cộng/tiền thối vào items).",
   "- note: ghi chú phụ ngắn gọn nếu có giảm giá/VAT/phí giao hàng, chuỗi rỗng nếu không có.",
 ].join(" ");
 

@@ -1,14 +1,38 @@
 import { useState } from "react";
-import { ChevronDown, ChevronUp, Plus, ReceiptText, Trash2 } from "lucide-react";
-import { money } from "../../lib/format";
+import {
+  AlertCircle,
+  ChevronDown,
+  ChevronUp,
+  Plus,
+  ReceiptText,
+  Trash2,
+} from "lucide-react";
+import { currencyDigits, formatCurrencyInput, money } from "../../lib/format";
 import { hasReceiptDetails, receiptSummaryLabel } from "../../lib/receiptImage";
 import type { ReceiptDetails, ReceiptItem } from "../../lib/types";
+
+function formatSignedItemAmount(amount: number): string {
+  if (!amount) return "";
+  const neg = amount < 0;
+  const formatted = formatCurrencyInput(String(Math.abs(Math.round(amount))));
+  return (neg ? "-" : "") + formatted;
+}
+
+function parseSignedItemAmount(raw: string): number {
+  const trimmed = raw.trim();
+  const neg = trimmed.startsWith("-");
+  const digits = currencyDigits(trimmed);
+  if (!digits) return 0;
+  const val = Number(digits);
+  return neg ? -val : val;
+}
 
 export function ReceiptDetailsContent({
   details,
 }: {
   details: ReceiptDetails;
 }) {
+  const itemsSum = details.items.reduce((sum, item) => sum + item.amount, 0);
   return (
     <div className="receipt-panel">
       {details.merchant && (
@@ -18,19 +42,31 @@ export function ReceiptDetailsContent({
         </div>
       )}
       {details.items.length > 0 && (
-        <ul className="receipt-items-list">
-          {details.items.map((item, idx) => (
-            <li key={`${item.name}-${idx}`} className="receipt-item-row">
-              <span className="receipt-item-name">
-                {item.name}
-                {item.quantity && item.quantity !== 1 && (
-                  <small className="receipt-item-qty">×{item.quantity}</small>
-                )}
-              </span>
-              <span className="receipt-item-amount">{money(item.amount)}</span>
-            </li>
-          ))}
-        </ul>
+        <>
+          <ul className="receipt-items-list">
+            {details.items.map((item, idx) => (
+              <li key={`${item.name}-${idx}`} className="receipt-item-row">
+                <span className="receipt-item-name">
+                  {item.name}
+                  {item.quantity && item.quantity !== 1 && (
+                    <small className="receipt-item-qty">×{item.quantity}</small>
+                  )}
+                </span>
+                <span
+                  className={
+                    "receipt-item-amount" + (item.amount < 0 ? " discount" : "")
+                  }
+                >
+                  {money(item.amount)}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <div className="receipt-items-total">
+            <span>Tổng chi tiết</span>
+            <strong>{money(itemsSum)}</strong>
+          </div>
+        </>
       )}
       {details.note && <p className="receipt-note">{details.note}</p>}
     </div>
@@ -68,11 +104,15 @@ export function ReceiptDetailsView({
 
 export function ReceiptDetailsEditor({
   details,
+  totalAmount,
   onChange,
+  onSyncTotal,
   disabled,
 }: {
   details: ReceiptDetails | null;
+  totalAmount: number;
   onChange: (next: ReceiptDetails | null) => void;
+  onSyncTotal: (nextTotal: number) => void;
   disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -80,21 +120,32 @@ export function ReceiptDetailsEditor({
 
   const current: ReceiptDetails = details ?? { items: [] };
   const summary = receiptSummaryLabel(current);
+  const itemsSum = current.items.reduce((sum, item) => sum + item.amount, 0);
+  const hasItems = current.items.length > 0;
+  const diff = totalAmount - itemsSum;
+  const mismatch = hasItems && diff !== 0;
+
+  const commitItems = (nextItems: ReceiptItem[]) => {
+    if (!nextItems.length && !current.merchant && !current.note) {
+      onChange(null);
+      return;
+    }
+    onChange({ ...current, items: nextItems });
+    if (nextItems.length > 0) {
+      const nextSum = nextItems.reduce((sum, item) => sum + item.amount, 0);
+      if (nextSum > 0) onSyncTotal(nextSum);
+    }
+  };
 
   const updateItem = (index: number, patch: Partial<ReceiptItem>) => {
     const nextItems = current.items.map((item, i) =>
       i === index ? { ...item, ...patch } : item,
     );
-    onChange({ ...current, items: nextItems });
+    commitItems(nextItems);
   };
 
   const removeItem = (index: number) => {
-    const nextItems = current.items.filter((_, i) => i !== index);
-    if (!nextItems.length && !current.merchant && !current.note) {
-      onChange(null);
-    } else {
-      onChange({ ...current, items: nextItems });
-    }
+    commitItems(current.items.filter((_, i) => i !== index));
   };
 
   const addItem = () => {
@@ -108,7 +159,7 @@ export function ReceiptDetailsEditor({
     <div className="receipt-collapsible receipt-editor-box">
       <button
         type="button"
-        className="receipt-toggle"
+        className={"receipt-toggle" + (mismatch ? " warn" : "")}
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >
@@ -140,20 +191,24 @@ export function ReceiptDetailsEditor({
                     updateItem(idx, { name: e.currentTarget.value })
                   }
                 />
-                <input
-                  type="number"
-                  aria-label={`Giá món ${idx + 1}`}
-                  placeholder="Giá (đ)"
-                  min={0}
-                  step={1000}
-                  value={item.amount || ""}
-                  disabled={disabled}
-                  onChange={(e) =>
-                    updateItem(idx, {
-                      amount: Math.max(0, Math.round(Number(e.currentTarget.value) || 0)),
-                    })
-                  }
-                />
+                <div className="receipt-price-wrap">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    aria-label={`Giá món ${idx + 1}`}
+                    placeholder="0"
+                    value={formatSignedItemAmount(item.amount)}
+                    disabled={disabled}
+                    onChange={(e) =>
+                      updateItem(idx, {
+                        amount: parseSignedItemAmount(e.currentTarget.value),
+                      })
+                    }
+                  />
+                  <span className="receipt-price-unit" aria-hidden="true">
+                    đ
+                  </span>
+                </div>
                 <button
                   type="button"
                   className="receipt-icon-btn"
@@ -166,6 +221,36 @@ export function ReceiptDetailsEditor({
               </div>
             ))}
           </div>
+
+          {hasItems && (
+            <div
+              className={"receipt-sum-bar" + (mismatch ? " mismatch" : "")}
+            >
+              <span>Tổng các món:</span>
+              <strong>{money(itemsSum)}</strong>
+            </div>
+          )}
+
+          {mismatch && (
+            <div className="receipt-mismatch-banner" role="alert">
+              <AlertCircle size={15} />
+              <span>
+                Đang lệch {money(Math.abs(diff))} so với tổng lớn (
+                {money(totalAmount)}).
+              </span>
+              {itemsSum > 0 && (
+                <button
+                  type="button"
+                  className="receipt-sync-btn"
+                  disabled={disabled}
+                  onClick={() => onSyncTotal(itemsSum)}
+                >
+                  Cập nhật tổng = {money(itemsSum)}
+                </button>
+              )}
+            </div>
+          )}
+
           <div className="receipt-editor-actions">
             <button
               type="button"

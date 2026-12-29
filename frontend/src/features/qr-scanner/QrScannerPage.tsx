@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useMutation } from "@tanstack/react-query";
 import { Card, Button, ErrorText, notify } from "../../components/ui";
 import { CurrencyInput } from "../../components/ui/CurrencyInput";
+import { CategorySelect } from "../../components/ui/CategorySelect";
 import { BudgetMeter } from "../budgets/BudgetMeter";
 import { apiClient, useAuth } from "../../lib/api";
 import { useData, refreshResources } from "../../lib/data";
@@ -185,23 +186,19 @@ function Payment({ qr, reset }: { qr: VietQR; reset: () => void }) {
               onChange={(e) => setNote(e.target.value)}
             />
           </label>
-          <label>
-            <span>
+          <div className="field-group">
+            <span className="field-label">
               Danh mục <b aria-hidden="true">*</b>
             </span>
-            <select
+            <CategorySelect
+              categories={cats.data ?? []}
               value={category}
-              onChange={(e) => setCategory(e.target.value)}
+              onChange={setCategory}
+              placeholder="Chọn danh mục"
               required
-            >
-              <option value="">Chọn danh mục</option>
-              {cats.data?.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </label>
+              ariaLabel="Danh mục chi"
+            />
+          </div>
           {budget && budget.alertLevel !== "safe" && (
             <BudgetMeter budget={budget} />
           )}

@@ -388,11 +388,11 @@
   .pocket-ledger .filters input[type="search"] {
     grid-column: 1 / -1;
   }
-  .pocket-ledger .filters select[aria-label="Lọc danh mục"] {
+  .pocket-ledger .filters select[aria-label="Lọc danh mục"],
+  .pocket-ledger .filters .ledger-cat-filter {
     grid-column: 2;
     grid-row: 1;
     width: 100%;
-    padding-inline: 7px;
   }
   .pocket-ledger .filters select {
     width: 100%;

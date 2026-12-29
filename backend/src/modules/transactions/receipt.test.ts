@@ -83,6 +83,31 @@ describe("receipt OCR & AI normalization", () => {
     expect(result.description).toBe("Highlands Coffee");
   });
 
+  it("reconciles difference so sum of sub-items always equals totalAmount", () => {
+    const result = normalizeParsedReceipt(
+      {
+        totalAmount: 90000,
+        merchant: "WinMart",
+        description: "WinMart",
+        categoryIndex: 0,
+        transactionDate: null,
+        items: [
+          { name: "Sữa tươi", quantity: 1, amount: 60000 },
+          { name: "Bánh mì", quantity: 1, amount: 40000 },
+        ],
+        note: "Giảm giá 10.000đ",
+      },
+      [{ id: "cat-1", name: "Ăn uống" }],
+    );
+    expect(result.amount).toBe(90000);
+    const sum = (result.receiptDetails?.items ?? []).reduce(
+      (s, i) => s + i.amount,
+      0,
+    );
+    expect(sum).toBe(90000);
+    expect(result.receiptDetails?.items.at(-1)?.amount).toBe(-10000);
+  });
+
   it("returns null for empty receiptDetails", () => {
     expect(normalizeReceiptDetails({ items: [] })).toBeNull();
     expect(

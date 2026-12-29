@@ -1,4 +1,4 @@
-import { ChevronRight, Target } from "lucide-react";
+import { AlertTriangle, ChevronRight, Target } from "lucide-react";
 import { Link } from "react-router-dom";
 import { AdviceLink, MobileTransactions } from "../../components/MobileFinance";
 import { ErrorText, Empty } from "../../components/ui";
@@ -6,7 +6,7 @@ import { useData, useGoalSummary, usePeriod } from "../../lib/data";
 import { dateKey, money } from "../../lib/format";
 import type { Category, Overview, Transaction } from "../../lib/types";
 
-function Landscape() {
+function Landscape({ exceeded = false }: { exceeded?: boolean }) {
   return (
     <svg
       className="pocket-land"
@@ -14,14 +14,28 @@ function Landscape() {
       preserveAspectRatio="none"
       aria-hidden="true"
     >
-      <circle cx="124" cy="41" r="21" fill="#d1fb98" />
+      <circle
+        cx="124"
+        cy="41"
+        r="21"
+        fill={exceeded ? "#ff6b6b" : "#d1fb98"}
+      />
       <path
         d="M0 85 Q33 44 66 58 T142 47 Q165 37 180 44V114H0Z"
-        fill="#53977d"
+        fill={exceeded ? "#7f1d1d" : "#53977d"}
       />
-      <path d="M0 81Q49 41 114 72T190 52V114H0Z" fill="#307c68" />
-      <path d="M0 91C56 71 102 112 176 56V114H0Z" fill="#22604e" />
-      <path d="M0 96Q56 74 112 95T176 86V114H0Z" fill="#10483e" />
+      <path
+        d="M0 81Q49 41 114 72T190 52V114H0Z"
+        fill={exceeded ? "#651418" : "#307c68"}
+      />
+      <path
+        d="M0 91C56 71 102 112 176 56V114H0Z"
+        fill={exceeded ? "#4c0f13" : "#22604e"}
+      />
+      <path
+        d="M0 96Q56 74 112 95T176 86V114H0Z"
+        fill={exceeded ? "#35090d" : "#10483e"}
+      />
       <path
         d="M71 30q4-2 8 3 3-6 8-6m-27-9q4-2 7 2 1-4 6-4"
         stroke="white"
@@ -32,7 +46,7 @@ function Landscape() {
       />
       <path
         d="m141 80 8-19 8 19h-5v8h-6v-8zm12-8 9-25 9 25h-6v10h-6V72z"
-        fill="#10483e"
+        fill={exceeded ? "#2b070a" : "#10483e"}
       />
     </svg>
   );
@@ -46,13 +60,14 @@ export function BudgetHero({
 }) {
   const overall = data?.overallBudget;
   const minimum = overall?.budgetType === "min";
+  const exceeded = Boolean(overall && !minimum && overall.remainingAmount < 0);
   const title = !overall
     ? "Tổng chi tháng"
     : minimum
       ? overall.remainingAmount > 0
         ? "Còn thiếu để đạt tối thiểu"
         : "Đã đạt mức tối thiểu"
-      : overall.remainingAmount < 0
+      : exceeded
         ? "Đã vượt ngân sách"
         : "Còn có thể chi";
   const amount = overall
@@ -62,16 +77,24 @@ export function BudgetHero({
     : data?.totalSpent;
 
   return (
-    <Link className="pocket-hero" to="/budgets">
-      <Landscape />
+    <Link
+      className={"pocket-hero" + (exceeded ? " exceeded" : "")}
+      to="/budgets"
+    >
+      <Landscape exceeded={exceeded} />
       <span className="pocket-caption">
         Ngân sách tháng {Number(month.slice(5))}/{month.slice(0, 4)}{" "}
         <ChevronRight size={15} />
       </span>
-      <span>{title}</span>
+      <span className={exceeded ? "pocket-alert-label" : undefined}>
+        {exceeded && <AlertTriangle size={15} aria-hidden="true" />}
+        {title}
+      </span>
       <strong
         className={
-          "pocket-amount" + (amount && amount >= 100000000 ? " large" : "")
+          "pocket-amount" +
+          (amount && amount >= 100000000 ? " large" : "") +
+          (exceeded ? " exceeded" : "")
         }
       >
         {amount == null ? "—" : money(amount)}

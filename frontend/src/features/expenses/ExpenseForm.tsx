@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Camera, Loader2 } from "lucide-react";
-import { CategoryMark } from "../../components/CategoryMark";
 import { useDeviceType } from "../../hooks/useDeviceType";
 import { usePeriod } from "../../lib/data";
-import { monthKey, firstOpenMonth } from "../../lib/format";
+import { monthKey, firstOpenMonth, money } from "../../lib/format";
 import { AdaptiveDialog, Button, ErrorText } from "../../components/ui";
+import { CategorySelect } from "../../components/ui/CategorySelect";
 import { CurrencyInput } from "../../components/ui/CurrencyInput";
 import { TimeWheelPicker } from "../../components/ui/TimeWheelPicker";
 import { transactionResources, useData, useWrite } from "../../lib/data";
@@ -117,29 +117,41 @@ export function ExpenseForm({
     (f: FormData) => {
       const chosenDate = datePart || String(f.get("datePart"));
       const chosenTime = mobile ? hour + ":" + minute : timePart;
+      const cleanedItems = hasReceiptDetails(receiptDetails)
+        ? receiptDetails.items
+            .filter((x) => x.name.trim().length > 0)
+            .map((x) => ({
+              name: x.name.trim(),
+              ...(x.quantity && x.quantity !== 1
+                ? { quantity: x.quantity }
+                : {}),
+              amount: Math.round(x.amount),
+            }))
+        : [];
+      const totalNum = Number(amount);
+      if (cleanedItems.length > 0) {
+        const itemsSum = cleanedItems.reduce((s, x) => s + x.amount, 0);
+        if (itemsSum !== totalNum) {
+          throw new Error(
+            `Tổng các món nhỏ (${money(itemsSum)}) phải bằng tổng khoản chi (${money(totalNum)}).`,
+          );
+        }
+      }
       const cleanedDetails = hasReceiptDetails(receiptDetails)
         ? {
             ...(receiptDetails.merchant?.trim()
               ? { merchant: receiptDetails.merchant.trim() }
               : {}),
-            items: receiptDetails.items
-              .filter((x) => x.name.trim().length > 0)
-              .map((x) => ({
-                name: x.name.trim(),
-                ...(x.quantity && x.quantity !== 1
-                  ? { quantity: x.quantity }
-                  : {}),
-                amount: Math.max(0, Math.round(x.amount)),
-              })),
+            items: cleanedItems,
             ...(receiptDetails.note?.trim()
               ? { note: receiptDetails.note.trim() }
               : {}),
           }
         : null;
       const body = {
-        amount: Number(amount),
+        amount: totalNum,
         direction: "out" as const,
-        categoryId: f.get("categoryId"),
+        categoryId: category || f.get("categoryId"),
         bankAccountId: f.get("bankAccountId") || (item ? null : undefined),
         description: description.trim(),
         receiptDetails: cleanedDetails,
@@ -224,64 +236,34 @@ export function ExpenseForm({
             onChange={setAmount}
             quick
           />
-          {mobile ? (
-            <fieldset className="pocket-categories">
-              <legend>Danh mục chi</legend>
-              {cats.data?.map((c) => (
-                <label key={c.id}>
-                  <input
-                    type="radio"
-                    name="categoryId"
-                    value={c.id}
-                    checked={category === c.id}
-                    onChange={() => setCategory(c.id)}
-                    required
-                  />
-                  <CategoryMark category={c} />
-                  <span>{c.name}</span>
-                </label>
-              ))}
+          {cats.data?.length === 0 ? (
+            <Link className="btn" to="/budgets?tab=categories" onClick={close}>
+              Tạo danh mục chi đầu tiên
+            </Link>
+          ) : (
+            <div className="field-group">
+              <span className="field-label">Danh mục chi</span>
+              <CategorySelect
+                name="categoryId"
+                categories={cats.data ?? []}
+                value={category}
+                onChange={setCategory}
+                placeholder="Chọn danh mục"
+                required
+                disabled={busy}
+                ariaLabel="Danh mục chi"
+              />
               {cats.isLoading && <small>Đang tải…</small>}
               {cats.isError && (
                 <button
                   type="button"
-                  className="btn col-span-full"
+                  className="btn"
                   onClick={() => cats.refetch()}
                 >
                   Thử tải lại danh mục
                 </button>
               )}
-              {cats.data?.length === 0 && (
-                <Link
-                  className="btn col-span-full"
-                  to="/budgets?tab=categories"
-                  onClick={close}
-                >
-                  Tạo danh mục chi đầu tiên
-                </Link>
-              )}
-            </fieldset>
-          ) : cats.data?.length === 0 ? (
-            <Link className="btn" to="/budgets?tab=categories" onClick={close}>
-              Tạo danh mục chi đầu tiên
-            </Link>
-          ) : (
-            <label>
-              Danh mục
-              <select
-                name="categoryId"
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                required
-              >
-                <option value="">Chọn danh mục</option>
-                {cats.data?.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+            </div>
           )}
           <label>
             Nguồn thanh toán
@@ -309,7 +291,9 @@ export function ExpenseForm({
           </label>
           <ReceiptDetailsEditor
             details={receiptDetails}
+            totalAmount={Number(amount) || 0}
             onChange={setReceiptDetails}
+            onSyncTotal={(nextTotal) => setAmount(String(nextTotal))}
             disabled={busy}
           />
           <div className="field-group">

@@ -6,16 +6,8 @@ import { MonthPicker, AdviceLink } from "../../components/MobileFinance";
 import { money } from "../../lib/format";
 import type { Overview } from "../../lib/types";
 const Charts = lazy(() => import("../../components/FinanceCharts"));
-import {
-  Tag,
-  Utensils,
-  Car,
-  House,
-  ShoppingBag,
-  Heart,
-  Book,
-  Gamepad2,
-} from "lucide-react";
+import { IconPicker } from "../../components/ui/IconPicker";
+import { CategorySelect } from "../../components/ui/CategorySelect";
 import {
   AdaptiveDialog,
   Button,
@@ -39,29 +31,8 @@ import { BudgetReminder } from "./BudgetReminder";
 import { SpendingAdvice, type Proposal } from "./SpendingAdvice";
 import { CurrencyInput } from "../../components/ui/CurrencyInput";
 import { useDeviceType } from "../../hooks/useDeviceType";
-const icons = {
-  tag: Tag,
-  utensils: Utensils,
-  car: Car,
-  house: House,
-  "shopping-bag": ShoppingBag,
-  heart: Heart,
-  book: Book,
-  gamepad: Gamepad2,
-};
-const names = [
-  "Thẻ",
-  "Ăn uống",
-  "Di chuyển",
-  "Nhà cửa",
-  "Mua sắm",
-  "Sức khỏe",
-  "Học tập",
-  "Giải trí",
-];
 export function CategoryIcon({ category: c }: { category: Category }) {
-  const Icon = icons[c.icon as keyof typeof icons] || Tag;
-  return <Icon size={20} color={c.color} />;
+  return <CategoryMark category={c} />;
 }
 type Editor =
   | { kind: "budget"; item?: Budget; proposal?: Proposal }
@@ -335,6 +306,11 @@ function EditorForm({
   const [budgetType, setBudgetType] = useState<Budget["budgetType"]>(
     budget?.budgetType ?? "max",
   );
+  const [budgetCategoryId, setBudgetCategoryId] = useState(
+    budget?.categoryId ?? proposal?.categoryId ?? "",
+  );
+  const [icon, setIcon] = useState(category?.icon || "tag");
+  const [color, setColor] = useState(category?.color || "#228675");
   const save = useWrite(
     (data: FormData) => {
       const values = Object.fromEntries(data);
@@ -421,21 +397,18 @@ function EditorForm({
       >
         {edit.kind === "budget" ? (
           <>
-            <label>
-              Phạm vi
-              <select
+            <div className="field-group">
+              <span className="field-label">Phạm vi</span>
+              <CategorySelect
                 name="categoryId"
+                categories={categories}
+                value={budgetCategoryId}
+                onChange={setBudgetCategoryId}
+                emptyLabel="Chung cả tháng"
                 disabled={!!budget}
-                defaultValue={budget?.categoryId ?? proposal?.categoryId ?? ""}
-              >
-                <option value="">Chung cả tháng</option>
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+                ariaLabel="Phạm vi ngân sách"
+              />
+            </div>
             <label>
               Loại ngân sách
               <select
@@ -490,25 +463,23 @@ function EditorForm({
                 defaultValue={category?.name}
               />
             </label>
-            <label>
-              Biểu tượng
-              <select name="icon" defaultValue={category?.icon || "tag"}>
-                {category && !Object.hasOwn(icons, category.icon) && (
-                  <option>{category.icon}</option>
-                )}
-                {Object.keys(icons).map((k, i) => (
-                  <option key={k} value={k}>
-                    {names[i]}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div className="field-group">
+              <span className="field-label">Biểu tượng</span>
+              <IconPicker
+                name="icon"
+                value={icon}
+                color={color}
+                onChange={setIcon}
+                disabled={busy}
+              />
+            </div>
             <label>
               Màu sắc
               <input
                 type="color"
                 name="color"
-                defaultValue={category?.color || "#228675"}
+                value={color}
+                onChange={(e) => setColor(e.currentTarget.value)}
               />
             </label>
           </>

@@ -1,6 +1,7 @@
 import { Fragment, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Badge, Button, Card, Empty, ErrorText } from "../../components/ui";
+import { CategorySelect } from "../../components/ui/CategorySelect";
 import { apiClient, useAuth } from "../../lib/api";
 import { dataKey, useData, usePeriod } from "../../lib/data";
 import {
@@ -37,8 +38,24 @@ const statuses = {
   confirmed: "Đã ghi nhận",
   pending: "Chờ xác nhận",
 };
-function MonthTotal({ month }: { month: string }) {
+function MonthTotal({
+  month,
+  categoryName,
+  filteredTotal,
+}: {
+  month: string;
+  categoryName?: string;
+  filteredTotal?: number;
+}) {
   const stats = useData<Overview>("/stats/overview?month=" + month);
+  if (categoryName) {
+    return (
+      <small>
+        Tổng chi {categoryName}{" "}
+        <strong>{filteredTotal != null ? money(filteredTotal) : "—"}</strong>
+      </small>
+    );
+  }
   return (
     <small>
       Tổng chi tháng{" "}
@@ -89,6 +106,13 @@ function ExpenseList({ month, initial }: { month: string; initial: string }) {
         (t.status === "confirmed" && t.direction === "out" ? t.amount : 0);
     });
   }
+  const selectedCategoryName = category
+    ? cats.data?.find((c) => c.id === category)?.name || "danh mục"
+    : undefined;
+  const filteredTotal =
+    selectedCategoryName && tx.data
+      ? Object.values(dailyTotals).reduce((sum, n) => sum + n, 0)
+      : undefined;
   const cat = (t: Transaction) =>
     cats.data?.find((c) => c.id === t.categoryId)?.name || "Khác";
   const bank = (t: Transaction) => {
@@ -125,7 +149,11 @@ function ExpenseList({ month, initial }: { month: string; initial: string }) {
         {!mobile && (
           <div className="heading">
             <h2>{tx.data ? total + " khoản chi" : "Danh sách khoản chi"}</h2>
-            <MonthTotal month={month} />
+            <MonthTotal
+              month={month}
+              categoryName={selectedCategoryName}
+              filteredTotal={filteredTotal}
+            />
           </div>
         )}
         <form
@@ -149,21 +177,17 @@ function ExpenseList({ month, initial }: { month: string; initial: string }) {
               <Button type="submit">Tìm</Button>
             </>
           )}
-          <select
-            aria-label="Lọc danh mục"
+          <CategorySelect
+            categories={cats.data ?? []}
             value={category}
-            onChange={(e) => {
-              setCategory(e.target.value);
+            onChange={(next) => {
+              setCategory(next);
               setPage(1);
             }}
-          >
-            <option value="">Mọi danh mục</option>
-            {cats.data?.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
+            emptyLabel="Mọi danh mục"
+            ariaLabel="Lọc danh mục"
+            className="ledger-cat-filter"
+          />
           {(!mobile || filters) && (
             <select
               aria-label="Lọc trạng thái"
@@ -184,7 +208,11 @@ function ExpenseList({ month, initial }: { month: string; initial: string }) {
         </form>
         {mobile && (
           <div className="pocket-heading">
-            <MonthTotal month={month} />
+            <MonthTotal
+              month={month}
+              categoryName={selectedCategoryName}
+              filteredTotal={filteredTotal}
+            />
             <button
               className="pocket-link"
               aria-expanded={filters}
