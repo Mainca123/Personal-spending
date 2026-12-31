@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Camera, Image as ImageIcon, Loader2 } from "lucide-react";
+import { Camera, Image as ImageIcon, Loader2, Scissors } from "lucide-react";
 import { useDeviceType } from "../../hooks/useDeviceType";
 import { usePeriod } from "../../lib/data";
 import { monthKey, firstOpenMonth, money } from "../../lib/format";
-import { AdaptiveDialog, Button, ErrorText } from "../../components/ui";
+import { AdaptiveDialog, Button, ErrorText, notify } from "../../components/ui";
+import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { CategorySelect } from "../../components/ui/CategorySelect";
 import { CurrencyInput } from "../../components/ui/CurrencyInput";
 import { TimeWheelPicker } from "../../components/ui/TimeWheelPicker";
-import { transactionResources, useData, useWrite } from "../../lib/data";
+import { transactionResources, client, useData, useWrite } from "../../lib/data";
 import { apiClient, useAuth } from "../../lib/api";
 import { updateExpenseLists } from "./cache";
 import { inputDate } from "../../lib/format";
@@ -17,6 +18,12 @@ import {
   hasReceiptDetails,
 } from "../../lib/receiptImage";
 import { ReceiptDetailsEditor } from "./ReceiptDetailsBox";
+import { MoveToGroupDialog } from "../groups/MoveToGroupDialog";
+import {
+  defaultGroupPeriod,
+  GroupAssignToggle,
+  type GroupAssignValue,
+} from "../groups/GroupAssignToggle";
 import {
   accountLabel,
   type Category,
@@ -41,6 +48,9 @@ export function ExpenseForm({
   const [amount, setAmount] = useState(item ? String(item.amount) : "");
   const { mobile } = useDeviceType();
   const [category, setCategory] = useState(item?.categoryId ?? "");
+  const [bankAccountId, setBankAccountId] = useState(
+    item?.bankAccountId ?? "",
+  );
   const [description, setDescription] = useState(item?.description ?? "");
   const [receiptDetails, setReceiptDetails] = useState<ReceiptDetails | null>(
     item?.receiptDetails ?? null,
@@ -51,6 +61,9 @@ export function ExpenseForm({
   const [scanning, setScanning] = useState(false);
   const [scanError, setScanError] = useState<Error | null>(null);
   const [scanNotice, setScanNotice] = useState("");
+  const [movingToGroup, setMovingToGroup] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmGroupForm, setConfirmGroupForm] = useState<FormData | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const startedInitialScan = useRef(false);
   const user = useAuth((s) => s.session?.user.id);
@@ -58,6 +71,14 @@ export function ExpenseForm({
     item ? new Date(item.transactionDate) : new Date(),
   );
   const [initialDate, initialTime] = initialLocal.split("T");
+  const [groupAssign, setGroupAssign] = useState<GroupAssignValue>(() => ({
+    enabled: false,
+    groupId: "",
+    groupName: "",
+    period: defaultGroupPeriod(initialTime),
+    splitMemberIds: [],
+  }));
+  const [groupReady, setGroupReady] = useState(true);
   const [initialHour, initialMinute] = initialTime.split(":");
   const [datePart, setDatePart] = useState(initialDate);
   const [hour, setHour] = useState(initialHour);
@@ -114,7 +135,7 @@ export function ExpenseForm({
     void handleReceiptFile(initialReceiptFile);
   }, [initialReceiptFile]);
   const save = useWrite(
-    (f: FormData) => {
+    async (f: FormData): Promise<Transaction | null> => {
       const chosenDate = datePart || String(f.get("datePart"));
       const chosenTime = mobile ? hour + ":" + minute : timePart;
       const cleanedItems = hasReceiptDetails(receiptDetails)
@@ -129,6 +150,43 @@ export function ExpenseForm({
             }))
         : [];
       const totalNum = Number(amount);
+      if (!Number.isFinite(totalNum) || totalNum <= 0) {
+        throw new Error("Vui lòng nhập số tiền hợp lệ.");
+      }
+      if (!item && groupAssign.enabled) {
+        if (!groupAssign.groupId) throw new Error("Vui lòng chọn nhóm chi tiêu.");
+        if (!groupAssign.splitMemberIds.length) {
+          throw new Error("Chọn ít nhất 1 người cùng chịu khoản chi.");
+        }
+        const itemsNote = cleanedItems.length
+          ? cleanedItems
+              .map((x) =>
+                x.quantity && x.quantity > 1
+                  ? `${x.name} x${x.quantity} (${money(x.amount)})`
+                  : `${x.name} (${money(x.amount)})`,
+              )
+              .join(", ")
+          : "";
+        const content = (
+          description.trim() ||
+          receiptDetails?.merchant?.trim() ||
+          "Khoản chi nhóm"
+        ).slice(0, 200);
+        await apiClient.post(`/groups/${groupAssign.groupId}/expenses`, {
+          expenseDate: chosenDate,
+          period: groupAssign.period,
+          content,
+          amount: Math.round(totalNum),
+          splitMemberIds: groupAssign.splitMemberIds,
+          notes: (itemsNote || receiptDetails?.note?.trim() || "").slice(0, 500),
+        });
+        void client.invalidateQueries({ queryKey: ["groups"] });
+        void client.invalidateQueries({
+          queryKey: ["group", groupAssign.groupId],
+        });
+        notify(`Đã lưu thẳng vào nhóm “${groupAssign.groupName || "nhóm"}”.`);
+        return null;
+      }
       if (cleanedItems.length > 0) {
         const itemsSum = cleanedItems.reduce((s, x) => s + x.amount, 0);
         if (itemsSum !== totalNum) {
@@ -152,7 +210,7 @@ export function ExpenseForm({
         amount: totalNum,
         direction: "out" as const,
         categoryId: category || f.get("categoryId"),
-        bankAccountId: f.get("bankAccountId") || (item ? null : undefined),
+        bankAccountId: bankAccountId || (item ? null : undefined),
         description: description.trim(),
         receiptDetails: cleanedDetails,
         ...(!item ? { source } : {}),
@@ -182,6 +240,62 @@ export function ExpenseForm({
     },
   );
   const busy = save.isPending || remove.isPending || scanning;
+  if (item && movingToGroup) {
+    return (
+      <MoveToGroupDialog
+        item={item}
+        close={() => setMovingToGroup(false)}
+        moved={() => {
+          setMovingToGroup(false);
+          close();
+        }}
+      />
+    );
+  }
+  if (item && confirmDelete) {
+    return (
+      <ConfirmDialog
+        title="Xóa khoản chi"
+        message={
+          <p>
+            Bạn có chắc muốn xóa khoản chi{" "}
+            <strong>{money(item.amount)}</strong>
+            {item.description ? ` (${item.description})` : ""}?
+          </p>
+        }
+        warning="Thao tác này không thể hoàn tác. Báo cáo và ngân sách tháng sẽ được tính lại."
+        confirmLabel="Xóa khoản chi"
+        danger
+        pending={remove.isPending}
+        error={remove.error}
+        onClose={() => setConfirmDelete(false)}
+        onConfirm={() => remove.mutate()}
+      />
+    );
+  }
+  if (!item && confirmGroupForm) {
+    const amt = Math.round(Number(amount) || 0);
+    const cnt = groupAssign.splitMemberIds.length;
+    return (
+      <ConfirmDialog
+        title="Lưu thẳng vào nhóm"
+        message={
+          <p>
+            Ghi <strong>{money(amt)}</strong> vào nhóm{" "}
+            <strong>“{groupAssign.groupName || "nhóm"}”</strong> (chia{" "}
+            <strong>{cnt}</strong> người, mỗi người ~
+            {cnt > 0 ? money(Math.round(amt / cnt)) : "0đ"}).
+          </p>
+        }
+        warning="Khoản này sẽ đẩy thẳng vào nhóm và KHÔNG ghi vào sổ cá nhân."
+        confirmLabel="Lưu vào nhóm"
+        pending={save.isPending}
+        error={save.error}
+        onClose={() => setConfirmGroupForm(null)}
+        onConfirm={() => save.mutate(confirmGroupForm)}
+      />
+    );
+  }
   return (
     <AdaptiveDialog
       title={item ? "Sửa khoản chi" : "Ghi khoản chi"}
@@ -193,7 +307,12 @@ export function ExpenseForm({
         className="expense-entry"
         onSubmit={(e) => {
           e.preventDefault();
-          save.mutate(new FormData(e.currentTarget));
+          const formData = new FormData(e.currentTarget);
+          if (!item && groupAssign.enabled) {
+            setConfirmGroupForm(formData);
+            return;
+          }
+          save.mutate(formData);
         }}
       >
         <div className={mobile ? "pocket-fields" : "contents"}>
@@ -269,7 +388,7 @@ export function ExpenseForm({
                 value={category}
                 onChange={setCategory}
                 placeholder="Chọn danh mục"
-                required
+                required={!(!item && groupAssign.enabled)}
                 disabled={busy}
                 ariaLabel="Danh mục chi"
               />
@@ -289,9 +408,19 @@ export function ExpenseForm({
             Nguồn thanh toán
             <select
               name="bankAccountId"
-              defaultValue={item?.bankAccountId || ""}
+              value={bankAccountId}
+              disabled={busy || banks.isLoading}
+              onChange={(e) => setBankAccountId(e.target.value)}
             >
               <option value="">Tiền mặt</option>
+              {bankAccountId &&
+                !(banks.data ?? []).some((a) => a.id === bankAccountId) && (
+                  <option value={bankAccountId}>
+                    {banks.isLoading
+                      ? "Đang tải tài khoản đã chọn…"
+                      : "Tài khoản ngân hàng hiện tại"}
+                  </option>
+                )}
               {banks.data?.map((a) => (
                 <option key={a.id} value={a.id}>
                   {accountLabel(a)}
@@ -316,6 +445,15 @@ export function ExpenseForm({
             onSyncTotal={(nextTotal) => setAmount(String(nextTotal))}
             disabled={busy}
           />
+          {!item && (
+            <GroupAssignToggle
+              month={(datePart || initialDate).slice(0, 7)}
+              value={groupAssign}
+              onChange={setGroupAssign}
+              onReadyChange={setGroupReady}
+              disabled={busy}
+            />
+          )}
           <div className="field-group">
             <span className="field-label">
               {mobile ? "Ngày giờ (24h)" : "Ngày và giờ chi"}
@@ -365,16 +503,34 @@ export function ExpenseForm({
             error={save.error || remove.error || cats.error || banks.error}
           />
         </div>
-        <Button className="primary" type="submit" disabled={busy || !category}>
-          Lưu khoản chi
+        <Button
+          className="primary"
+          type="submit"
+          disabled={
+            busy ||
+            (!item && groupAssign.enabled
+              ? !groupAssign.groupId ||
+                !groupAssign.splitMemberIds.length ||
+                !groupReady
+              : !category)
+          }
+        >
+          {!item && groupAssign.enabled ? "Lưu vào nhóm" : "Lưu khoản chi"}
         </Button>
+        {item && item.direction === "out" && item.status !== "cancelled" && (
+          <Button
+            type="button"
+            disabled={busy}
+            onClick={() => setMovingToGroup(true)}
+          >
+            <Scissors size={15} aria-hidden="true" /> Tách sang nhóm
+          </Button>
+        )}
         {item && (
           <Button
             className="danger"
             disabled={busy}
-            onClick={() => {
-              if (confirm("Xóa khoản chi này?")) remove.mutate();
-            }}
+            onClick={() => setConfirmDelete(true)}
           >
             Xóa khoản chi
           </Button>

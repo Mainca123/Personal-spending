@@ -569,11 +569,11 @@
   }
   .desk-ledger .filters {
     display: grid;
-    grid-template-columns: minmax(170px, 2fr) auto minmax(143px, 1fr) minmax(
-        143px,
-        1fr
-      );
+    grid-template-columns: minmax(170px, 2fr) auto minmax(0, 1fr) minmax(0, 1fr);
     gap: 10px;
+  }
+  .desk-ledger .filters > * {
+    min-width: 0;
   }
   .desk-ledger .filters :is(input, select) {
     font-size: 0.9rem;
@@ -992,14 +992,17 @@
       padding: 8px;
     }
     .desk-ledger .filters {
-      grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
     .desk-ledger .filters input {
       min-width: 0;
-      grid-column: span 3;
+      grid-column: 1 / -1;
     }
+    .desk-ledger .filters .ledger-cat-filter,
     .desk-ledger .filters select {
-      grid-column: span 2;
+      grid-column: span 1;
+      min-width: 0;
+      width: 100%;
     }
     .desk-ledger thead {
       position: absolute;

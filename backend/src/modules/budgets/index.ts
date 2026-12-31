@@ -83,14 +83,15 @@ async function ensureAutoRenewedBudgets(userId: string, month: string) {
   if (initializedBudgetMonths.get(key)) return;
 
   // Manual inserts and renewals claim the same unique month. Only the winner
-  // can copy budgets, and a month with no eligible source remains unclaimed.
+  // can copy budgets from the most recent INITIALIZED month (even if that
+  // month's budgets were later turned off or deleted).
   const { rows } = await db.execute<{ initialized: boolean }>(sql`
     WITH initialized AS (
       SELECT 1 FROM budget_months WHERE user_id=${userId} AND month=${month}
     ), previous_month AS (
-      SELECT month FROM budgets
+      SELECT month FROM budget_months
       WHERE NOT EXISTS (SELECT FROM initialized)
-        AND user_id = ${userId} AND month < ${month} AND auto_renew
+        AND user_id = ${userId} AND month < ${month}
       ORDER BY month DESC LIMIT 1
     ), claimed AS (
       INSERT INTO budget_months (user_id, month)

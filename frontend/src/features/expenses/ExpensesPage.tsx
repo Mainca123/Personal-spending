@@ -1,4 +1,4 @@
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Badge, Button, Card, Empty, ErrorText } from "../../components/ui";
 import { CategorySelect } from "../../components/ui/CategorySelect";
@@ -26,6 +26,7 @@ import {
 } from "../../components/MobileFinance";
 import type { Overview } from "../../lib/types";
 import { ExpenseForm } from "./ExpenseForm";
+import { MoveToGroupDialog } from "../groups/MoveToGroupDialog";
 import { ReceiptDetailsContent } from "./ReceiptDetailsBox";
 import { BankReference } from "../../components/BankReference";
 import { checkPending, rememberPending } from "../../hooks/useReturnFromBank";
@@ -76,6 +77,7 @@ function ExpenseList({ month, initial }: { month: string; initial: string }) {
     [term, setTerm] = useState(""),
     [page, setPage] = useState(1);
   const [editing, setEditing] = useState<Transaction | null>(null);
+  const [moving, setMoving] = useState<Transaction | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const params = new URLSearchParams({
     month,
@@ -96,6 +98,10 @@ function ExpenseList({ month, initial }: { month: string; initial: string }) {
     accounts = useData<Account[]>("/banks/accounts");
   const rows = tx.data?.data.filter((t) => t.status !== "cancelled") || [],
     total = tx.data?.meta?.total || 0;
+  const maxPage = Math.max(1, Math.ceil(total / 20));
+  useEffect(() => {
+    if (tx.data && page > maxPage) setPage(maxPage);
+  }, [tx.data, page, maxPage]);
   const days = rows.map((t) => dateKey(new Date(t.transactionDate)));
   const dailyTotals = tx.data?.meta?.dailyTotals ?? {};
   if (!tx.data?.meta?.dailyTotals && total <= rows.length) {
@@ -142,6 +148,8 @@ function ExpenseList({ month, initial }: { month: string; initial: string }) {
       </Button>
     ) : isEditableExpense(t.source) ? (
       <Button onClick={() => setEditing(t)}>Sửa</Button>
+    ) : t.direction === "out" && t.status === "confirmed" ? (
+      <Button onClick={() => setMoving(t)}>Tách nhóm</Button>
     ) : null;
   return (
     <>
@@ -359,6 +367,13 @@ function ExpenseList({ month, initial }: { month: string; initial: string }) {
         )}
       </Card>
       {editing && <ExpenseForm item={editing} close={() => setEditing(null)} />}
+      {moving && (
+        <MoveToGroupDialog
+          item={moving}
+          close={() => setMoving(null)}
+          moved={() => setMoving(null)}
+        />
+      )}
     </>
   );
 }

@@ -2,9 +2,13 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { apiClient, ApiError } from "../lib/api";
 import { env } from "../lib/env";
-import { refreshResources, usePeriod } from "../lib/data";
+import { client, refreshResources, usePeriod } from "../lib/data";
 import { dateKey, expenseLocked } from "../lib/format";
 import { notify } from "../components/ui";
+import {
+  clearQrGroupTarget,
+  readQrGroupTarget,
+} from "../features/groups/GroupAssignToggle";
 import type { Transaction } from "../lib/types";
 export const pendingKey = (user: string) => "pendingTxId:" + user;
 interface Pending {
@@ -27,9 +31,48 @@ export function useReturnFromBank(user: string) {
     if (raw && JSON.parse(raw).id === tx.id) localStorage.removeItem(key);
     setTransaction(null);
     setError("");
+    const groupTarget =
+      tx.status === "confirmed" ? readQrGroupTarget(tx.id) : null;
+    if (groupTarget) {
+      const expenseDate = dateKey(new Date(tx.transactionDate));
+      void apiClient
+        .post(`/transactions/${tx.id}/move-to-group`, {
+          groupId: groupTarget.groupId,
+          transferAmount: Math.round(tx.amount),
+          expenseDate,
+          period: groupTarget.period,
+          content: (
+            groupTarget.content ||
+            tx.description ||
+            "Chuyển khoản nhóm"
+          ).slice(0, 200),
+          splitMemberIds: groupTarget.splitMemberIds,
+          idempotencyKey: `qr-${tx.id}`,
+        })
+        .then(() => {
+          clearQrGroupTarget(tx.id);
+          void refreshResources();
+          void client.invalidateQueries({ queryKey: ["groups"] });
+          void client.invalidateQueries({
+            queryKey: ["group", groupTarget.groupId],
+          });
+          notify(
+            `Đã chuyển khoản QR thẳng vào nhóm “${groupTarget.groupName || "nhóm"}”.`,
+          );
+        })
+        .catch(() => {
+          notify(
+            "Khoản QR đã ghi vào sổ cá nhân nhưng chưa chuyển được sang nhóm. Mở khoản chi → bấm Tách sang nhóm để thử lại.",
+          );
+        });
+    } else if (tx.status === "cancelled") {
+      clearQrGroupTarget(tx.id);
+    }
     if (window.location.pathname === "/qr") {
       if (tx.status === "confirmed") {
-        usePeriod.setState({ month: dateKey(new Date(tx.transactionDate)).slice(0, 7) });
+        usePeriod.setState({
+          month: dateKey(new Date(tx.transactionDate)).slice(0, 7),
+        });
       }
       navigate("/expenses", { replace: true });
     }

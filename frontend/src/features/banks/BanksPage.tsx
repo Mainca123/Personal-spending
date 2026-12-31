@@ -75,17 +75,19 @@ function AccountForm({
   const accountsKey = useDataKey("/banks/accounts");
   const save = useWrite(
     (f: FormData) => {
-      const settings = {
-        bankCode: code,
-        accountNumber: String(f.get("number") ?? "").trim(),
-        accountHolder: String(f.get("holder") ?? "").trim(),
+      const editableFields = {
         nickname: String(f.get("nickname") || "").trim() || null,
         sepayEnabled: f.has("sepay"),
         isDefault: f.has("default"),
       };
       return account
-        ? apiClient.patch<Account>("/banks/accounts/" + account.id, settings)
-        : apiClient.post<Account>("/banks/accounts", settings);
+        ? apiClient.patch<Account>("/banks/accounts/" + account.id, editableFields)
+        : apiClient.post<Account>("/banks/accounts", {
+            bankCode: code,
+            accountNumber: String(f.get("number") ?? "").trim(),
+            accountHolder: String(f.get("holder") ?? "").trim(),
+            ...editableFields,
+          });
     },
     close,
     ["banks"],
@@ -128,6 +130,7 @@ function AccountForm({
           <select
             value={code}
             required
+            disabled={Boolean(account)}
             onChange={(e) => setCode(e.target.value)}
           >
             <option value="">Chọn ngân hàng</option>

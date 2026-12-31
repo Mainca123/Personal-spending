@@ -317,16 +317,22 @@ export function normalizeParsedReceipt(
   );
   const amount = raw.totalAmount > 0 ? raw.totalAmount : Math.max(0, itemsSum);
 
-  // Ensure sum(items) always matches the main total amount exactly.
+  // Ensure sum(items) always matches the main total amount exactly (even at 50 items!).
   if (details && details.items.length > 0 && amount > 0 && itemsSum !== amount) {
-    const diff = amount - itemsSum;
-    details.items = [
-      ...details.items.slice(0, 49),
-      {
-        name: diff > 0 ? "Thuế / Phí / Chênh lệch" : "Giảm giá / Điều chỉnh",
-        amount: diff,
-      },
-    ];
+    const kept = details.items.slice(0, 49);
+    const keptSum = kept.reduce((sum, item) => sum + item.amount, 0);
+    const diff = amount - keptSum;
+    if (diff !== 0) {
+      details.items = [
+        ...kept,
+        {
+          name: diff > 0 ? "Thuế / Phí / Chênh lệch" : "Giảm giá / Điều chỉnh",
+          amount: diff,
+        },
+      ];
+    } else {
+      details.items = kept;
+    }
   }
 
   const description =

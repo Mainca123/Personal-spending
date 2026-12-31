@@ -33,7 +33,9 @@ export function BudgetReminder({
       ? "Đầu tháng mới rồi! Bạn chưa đặt ngân sách cho tháng này."
       : "Sắp hết tháng nhưng bạn vẫn chưa đặt ngân sách cho tháng này.";
   } else {
-    const unmet = budgets.filter((b) => b.budgetType === "min" && b.percentUsed < 100);
+    const unmet = budgets.filter(
+      (b) => b.budgetType === "min" && b.spentAmount < b.amountLimit,
+    );
     if (unmet.length === 0) return null;
     const names = unmet.map((b) => b.categoryName || "Ngân sách chung").join(", ");
     const totalMissing = unmet.reduce((sum, b) => sum + b.remainingAmount, 0);

@@ -11,6 +11,7 @@ import {
   ErrorText,
   notify,
 } from "../../components/ui";
+import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { apiClient, useAuth } from "../../lib/api";
 import { client } from "../../lib/data";
 import { money } from "../../lib/format";
@@ -21,6 +22,9 @@ export default function GroupsPage() {
   const userId = useAuth((s) => s.session?.user.id);
   const navigate = useNavigate();
   const [creating, setCreating] = useState(false);
+  const [decliningInvite, setDecliningInvite] = useState<
+    GroupsOverview["pendingInvites"][number] | null
+  >(null);
 
   const query = useQuery({
     queryKey: ["groups", userId],
@@ -72,7 +76,7 @@ export default function GroupsPage() {
                 <div className="chips">
                   <Button
                     disabled={acceptInvite.isPending || declineInvite.isPending}
-                    onClick={() => declineInvite.mutate(inv.id)}
+                    onClick={() => setDecliningInvite(inv)}
                   >
                     Từ chối
                   </Button>
@@ -179,6 +183,29 @@ export default function GroupsPage() {
             void client.invalidateQueries({ queryKey: ["groups"] });
             navigate(`/groups/${id}`);
           }}
+        />
+      )}
+
+      {decliningInvite && (
+        <ConfirmDialog
+          title="Từ chối lời mời"
+          message={
+            <p>
+              Bạn chắc chắn muốn từ chối lời mời vào nhóm{" "}
+              <strong>{decliningInvite.groupName}</strong> từ{" "}
+              <strong>{decliningInvite.inviterName}</strong>?
+            </p>
+          }
+          confirmLabel="Từ chối lời mời"
+          danger
+          pending={declineInvite.isPending}
+          error={declineInvite.error}
+          onClose={() => setDecliningInvite(null)}
+          onConfirm={() =>
+            declineInvite.mutate(decliningInvite.id, {
+              onSuccess: () => setDecliningInvite(null),
+            })
+          }
         />
       )}
     </div>

@@ -2140,8 +2140,8 @@ article.tx.tx-cancelled {
   color: #186659;
 }
 .desk-ledger .filters .ledger-cat-filter {
-  min-width: 190px;
-  width: auto;
+  min-width: 0;
+  width: 100%;
 }
 
 /* Exceeded budget hero — urgent red alert styling (Mobile & Desktop) */

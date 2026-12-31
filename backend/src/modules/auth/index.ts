@@ -101,7 +101,12 @@ export function authRoutes(app: FastifyInstance, verifyGoogleIdToken = createGoo
     const { sub, email, fullName, avatarUrl } = await verifyGoogleIdToken(credential);
     const session = await db.transaction(async (tx) => {
       const findUser = () => tx
-        .select({ user: sessionUser, isLocked: users.isLocked, emailVerified: users.emailVerified })
+        .select({
+          user: sessionUser,
+          isLocked: users.isLocked,
+          emailVerified: users.emailVerified,
+          googleSub: users.googleSub,
+        })
         .from(users)
         .where(sub ? sql`${users.googleSub} = ${sub} OR ${users.email} = ${email}` : eq(users.email, email))
         .for("no key update");
@@ -127,17 +132,16 @@ export function authRoutes(app: FastifyInstance, verifyGoogleIdToken = createGoo
         if (!record) throw invalid();
       }
       requireUnlocked(record.isLocked);
-      if (
-        (sub && !record.user.handle) ||
-        (avatarUrl && avatarUrl !== record.user.avatarUrl) ||
-        sub
-      ) {
+      const needsSubSync = Boolean(sub && sub !== record.googleSub);
+      const needsAvatarSync = Boolean(avatarUrl && avatarUrl !== record.user.avatarUrl);
+      const needsHandleSync = !record.user.handle;
+      if (needsSubSync || needsAvatarSync || needsHandleSync) {
         const [synced] = await tx
           .update(users)
           .set({
-            ...(sub && { googleSub: sub }),
-            ...(avatarUrl && { avatarUrl }),
-            ...(!record.user.handle && { handle: makeHandle(record.user.fullName) }),
+            ...(needsSubSync && { googleSub: sub }),
+            ...(needsAvatarSync && { avatarUrl }),
+            ...(needsHandleSync && { handle: makeHandle(record.user.fullName) }),
             updatedAt: new Date(),
           })
           .where(eq(users.id, record.user.id))

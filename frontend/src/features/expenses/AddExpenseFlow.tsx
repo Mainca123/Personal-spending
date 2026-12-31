@@ -14,8 +14,9 @@ import { apiClient, useAuth } from "../../lib/api";
 import { client } from "../../lib/data";
 import { dateKey } from "../../lib/format";
 import { ExpenseForm } from "./ExpenseForm";
-import { GroupExpenseDialog } from "../groups/GroupDetailPage";
-import type { GroupDetail, GroupsOverview } from "../groups/types";
+import { GroupExpenseDialog } from "../groups/GroupExpenseDialog";
+import type { GroupMembersResponse } from "../groups/GroupAssignToggle";
+import type { GroupsOverview } from "../groups/types";
 
 export function AddExpenseFlow({ close }: { close: () => void }) {
   const [mode, setMode] = useState<
@@ -167,17 +168,37 @@ function GroupExpensePicker({ close }: { close: () => void }) {
     selectedId ?? (groups.length === 1 ? groups[0].id : null);
 
   const detailQuery = useQuery({
-    queryKey: ["group", activeGroupId, month, userId],
+    queryKey: ["group-members", activeGroupId, month, userId],
     queryFn: () =>
-      apiClient.get<GroupDetail>(`/groups/${activeGroupId}?month=${month}`),
+      apiClient.get<GroupMembersResponse>(
+        `/groups/${activeGroupId}/members?month=${month}`,
+      ),
     enabled: Boolean(activeGroupId && userId),
   });
 
   if (activeGroupId && detailQuery.data) {
+    if (detailQuery.data.closed) {
+      return (
+        <AdaptiveDialog title="Không thể thêm khoản chi" onClose={close}>
+          <p className="notice warning" role="status">
+            Tháng {month.slice(5)}/{month.slice(0, 4)} của nhóm{" "}
+            <strong>{detailQuery.data.group.name}</strong> đã quyết toán và
+            khóa.
+          </p>
+          <Button onClick={() => setSelectedId(null)}>Chọn nhóm khác</Button>
+        </AdaptiveDialog>
+      );
+    }
     return (
       <GroupExpenseDialog
         groupId={activeGroupId}
-        members={detailQuery.data.members}
+        members={detailQuery.data.members.map((m) => ({
+          ...m,
+          paid: 0,
+          owed: 0,
+          balance: 0,
+          status: "Cân bằng" as const,
+        }))}
         defaultDate={todayStr}
         close={close}
         saved={() => {

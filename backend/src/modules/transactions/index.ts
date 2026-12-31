@@ -60,7 +60,7 @@ async function editableExpense(tx: Tx, req: FastifyRequest) {
 }
 const confirmation = z.strictObject({
   amount: money,
-  categoryId: z.uuid().optional(),
+  categoryId: z.uuid().nullable().optional(),
   description: label(500).optional(),
   referenceCode: label(80).optional(),
 });

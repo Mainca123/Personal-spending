@@ -4,6 +4,8 @@ import type { PoolClient } from "pg";
 import { z } from "zod";
 import { pool } from "../../config/db.js";
 import { env } from "../../config/env.js";
+import { invalidate } from "../../config/cache.js";
+import { requireOpenPeriod } from "../../utils/periods.js";
 import { ApiError, ok, uid, idOf, label, month, day, today, containsLiteral } from "../../utils/api.js";
 import { deliver, mailAvailable } from "../reminders/index.js";
 import { splitAmountEvenly } from "./utils.js";
@@ -61,6 +63,26 @@ async function requireOwner(c: PoolClient, groupId: string, userId: string) {
   }
 }
 
+async function lockGroup(c: PoolClient, groupId: string) {
+  const { rows } = await c.query<{ id: string }>(
+    "SELECT id FROM groups WHERE id = $1 FOR UPDATE",
+    [groupId],
+  );
+  if (!rows.length) {
+    throw new ApiError(404, "NOT_FOUND", "Không tìm thấy nhóm.");
+  }
+}
+
+async function resetPendingSettlements(c: PoolClient, groupId: string, userId: string) {
+  await c.query(
+    `UPDATE group_month_settlements
+     SET status = 'OPEN', revision = revision + 1, fingerprint = '', confirmations = '{}'::jsonb,
+         updated_by = $2, updated_at = now()
+     WHERE group_id = $1 AND status = 'PENDING'`,
+    [groupId, userId],
+  );
+}
+
 async function writeAudit(
   c: PoolClient,
   groupId: string,
@@ -99,7 +121,33 @@ interface MonthExpenseRow {
   splits: Array<{ userId: string; shareAmount: number }>;
 }
 
+function monthDateRange(monthKey: string): { start: string; end: string } {
+  const [y, m] = monthKey.split("-").map(Number);
+  const nextY = m === 12 ? y + 1 : y;
+  const nextM = m === 12 ? 1 : m + 1;
+  return {
+    start: `${monthKey}-01`,
+    end: `${nextY}-${String(nextM).padStart(2, "0")}-01`,
+  };
+}
+
+async function insertSplitsBatch(
+  c: PoolClient,
+  expenseId: string,
+  memberIds: string[],
+  shares: Record<string, number>,
+) {
+  if (!memberIds.length) return;
+  const amounts = memberIds.map((id) => shares[id]);
+  await c.query(
+    `INSERT INTO group_expense_splits (expense_id, user_id, share_amount)
+     SELECT $1, u, a FROM unnest($2::uuid[], $3::bigint[]) AS t(u, a)`,
+    [expenseId, memberIds, amounts],
+  );
+}
+
 async function loadMonthExpenses(c: PoolClient, groupId: string, monthKey: string) {
+  const { start, end } = monthDateRange(monthKey);
   const { rows } = await c.query<{
     id: string;
     expense_date: string;
@@ -113,9 +161,9 @@ async function loadMonthExpenses(c: PoolClient, groupId: string, monthKey: strin
   }>(
     `SELECT id, to_char(expense_date, 'YYYY-MM-DD') AS expense_date, period, paid_by, content, amount::text, split_label, notes, created_at
      FROM group_expenses
-     WHERE group_id = $1 AND to_char(expense_date, 'YYYY-MM') = $2
+     WHERE group_id = $1 AND expense_date >= $2::date AND expense_date < $3::date
      ORDER BY expense_date DESC, created_at DESC`,
-    [groupId, monthKey],
+    [groupId, start, end],
   );
   if (!rows.length) return [] as MonthExpenseRow[];
   const ids = rows.map((r) => r.id);
@@ -235,6 +283,7 @@ export function groupRoutes(app: FastifyInstance) {
         list.push({ id: m.id, fullName: m.full_name, avatarUrl: m.avatar_url, role: m.role });
         membersByGroup.set(m.group_id, list);
       }
+      const { start, end } = monthDateRange(currentMonth);
       const { rows: spentRows } = await pool.query<{
         group_id: string;
         total_spent: string;
@@ -244,17 +293,18 @@ export function groupRoutes(app: FastifyInstance) {
                 coalesce(sum(amount), 0)::text AS total_spent,
                 coalesce(sum(amount) FILTER (WHERE paid_by = $2), 0)::text AS my_paid
          FROM group_expenses
-         WHERE group_id = ANY($1::uuid[]) AND to_char(expense_date, 'YYYY-MM') = $3
+         WHERE group_id = ANY($1::uuid[]) AND expense_date >= $3::date AND expense_date < $4::date
          GROUP BY group_id`,
-        [groupIds, userId, currentMonth],
+        [groupIds, userId, start, end],
       );
       const { rows: owedRows } = await pool.query<{ group_id: string; my_owed: string }>(
         `SELECT e.group_id, coalesce(sum(s.share_amount), 0)::text AS my_owed
          FROM group_expenses e
          JOIN group_expense_splits s ON s.expense_id = e.id
-         WHERE e.group_id = ANY($1::uuid[]) AND s.user_id = $2 AND to_char(e.expense_date, 'YYYY-MM') = $3
+         WHERE e.group_id = ANY($1::uuid[]) AND s.user_id = $2
+           AND e.expense_date >= $3::date AND e.expense_date < $4::date
          GROUP BY e.group_id`,
-        [groupIds, userId, currentMonth],
+        [groupIds, userId, start, end],
       );
       for (const g of groupIds) balanceByGroup.set(g, { paid: 0, owed: 0, totalSpent: 0 });
       for (const r of spentRows) {
@@ -390,6 +440,57 @@ export function groupRoutes(app: FastifyInstance) {
     );
   });
 
+  // Lightweight endpoint for pickers (GroupAssignToggle, MoveToGroupDialog, AddExpenseFlow)
+  app.get("/groups/:id/members", async (req) => {
+    const userId = uid(req);
+    const groupId = idOf(req);
+    const monthKey = z
+      .strictObject({ month: month.optional() })
+      .parse(req.query).month;
+    return withTx(async (c) => {
+      await requireMember(c, groupId, userId);
+      const { rows: groupRows } = await c.query<{ id: string; name: string }>(
+        "SELECT id, name FROM groups WHERE id = $1",
+        [groupId],
+      );
+      if (!groupRows.length) throw new ApiError(404, "NOT_FOUND", "Không tìm thấy nhóm.");
+      const { rows: memberRows } = await c.query<{
+        id: string;
+        full_name: string;
+        handle: string | null;
+        avatar_url: string | null;
+        role: "owner" | "member";
+      }>(
+        `SELECT u.id, u.full_name, u.handle, u.avatar_url, gm.role
+         FROM group_members gm
+         JOIN users u ON u.id = gm.user_id
+         WHERE gm.group_id = $1
+         ORDER BY CASE WHEN gm.role = 'owner' THEN 0 ELSE 1 END, gm.joined_at ASC`,
+        [groupId],
+      );
+      let closed = false;
+      if (monthKey) {
+        const { rows: sRows } = await c.query<{ status: string }>(
+          "SELECT status FROM group_month_settlements WHERE group_id = $1 AND month_key = $2",
+          [groupId, monthKey],
+        );
+        closed = sRows[0]?.status === "CLOSED";
+      }
+      return ok({
+        group: groupRows[0],
+        month: monthKey ?? null,
+        closed,
+        members: memberRows.map((m) => ({
+          id: m.id,
+          fullName: m.full_name,
+          handle: m.handle,
+          avatarUrl: m.avatar_url,
+          role: m.role,
+        })),
+      });
+    });
+  });
+
   // Group detail dashboard
   app.get("/groups/:id", async (req) => {
     const userId = uid(req);
@@ -448,9 +549,10 @@ export function groupRoutes(app: FastifyInstance) {
         revision: number;
         fingerprint: string;
         confirmations: Record<string, { at: string }>;
+        snapshot: { total?: number; count?: number; memberCount?: number; memberIds?: string[] } | null;
         closed_at: Date | null;
       }>(
-        "SELECT status, revision, fingerprint, confirmations, closed_at FROM group_month_settlements WHERE group_id = $1 AND month_key = $2",
+        "SELECT status, revision, fingerprint, confirmations, snapshot, closed_at FROM group_month_settlements WHERE group_id = $1 AND month_key = $2",
         [groupId, monthKey],
       );
       const settRec = settRows[0];
@@ -459,9 +561,24 @@ export function groupRoutes(app: FastifyInstance) {
       const closed = settRec?.status === "CLOSED";
       const same = settRec?.fingerprint === fingerprint;
       const rawConf = settRec && (closed || same) ? (settRec.confirmations ?? {}) : {};
-      const confirmations = memberRows
-        .filter((m) => rawConf[m.id])
-        .map((m) => ({ userId: m.id, fullName: m.full_name, at: rawConf[m.id].at }));
+      const snapshotMemberIds = closed && Array.isArray(settRec?.snapshot?.memberIds)
+        ? settRec.snapshot!.memberIds!
+        : null;
+      const totalMembersAtSettlement = snapshotMemberIds
+        ? snapshotMemberIds.length
+        : closed && typeof settRec?.snapshot?.memberCount === "number"
+          ? settRec.snapshot.memberCount
+          : memberRows.length;
+      const confirmations = (
+        snapshotMemberIds
+          ? snapshotMemberIds.filter((uid) => rawConf[uid]).map((uid) => {
+              const found = memberRows.find((m) => m.id === uid);
+              return { userId: uid, fullName: found?.full_name ?? "Thành viên", at: rawConf[uid].at };
+            })
+          : memberRows
+              .filter((m) => rawConf[m.id])
+              .map((m) => ({ userId: m.id, fullName: m.full_name, at: rawConf[m.id].at }))
+      );
 
       const { rows: monthsRows } = await c.query<{ mk: string }>(
         `SELECT DISTINCT to_char(expense_date, 'YYYY-MM') AS mk
@@ -496,7 +613,7 @@ export function groupRoutes(app: FastifyInstance) {
           `SELECT i.id, i.target_user_id AS user_id, u.full_name, u.handle, u.avatar_url, i.created_at
            FROM group_invites i
            JOIN users u ON u.id = i.target_user_id
-           WHERE i.group_id = $1 AND i.status = 'pending_approval'
+           WHERE i.group_id = $1 AND i.status = 'pending_approval' AND i.expires_at > now()
            ORDER BY i.created_at ASC`,
           [groupId],
         );
@@ -578,11 +695,12 @@ export function groupRoutes(app: FastifyInstance) {
         settlement: {
           month: monthKey,
           past: monthKey < currentMonth,
+          isCurrentMonth: monthKey === currentMonth,
           closed,
           fingerprint,
           revision,
           confirmations,
-          totalMembers: memberRows.length,
+          totalMembers: totalMembersAtSettlement,
           myConfirmed: Boolean(rawConf[userId]),
           closedAt: settRec?.closed_at ?? null,
         },
@@ -652,6 +770,8 @@ export function groupRoutes(app: FastifyInstance) {
 
     return withTx(async (c) => {
       await requireMember(c, groupId, userId);
+      await lockGroup(c, groupId);
+      await requireMember(c, groupId, userId);
       const { rows: members } = await c.query<{ user_id: string; full_name: string }>(
         `SELECT gm.user_id, u.full_name
          FROM group_members gm JOIN users u ON u.id = gm.user_id
@@ -680,12 +800,7 @@ export function groupRoutes(app: FastifyInstance) {
         [groupId, body.expenseDate, body.period, userId, body.content, body.amount, splitLabel, body.notes],
       );
       const expId = rows[0].id;
-      for (const memberId of uniqueSplits) {
-        await c.query(
-          "INSERT INTO group_expense_splits (expense_id, user_id, share_amount) VALUES ($1, $2, $3)",
-          [expId, memberId, shares[memberId]],
-        );
-      }
+      await insertSplitsBatch(c, expId, uniqueSplits, shares);
       await writeAudit(
         c,
         groupId,
@@ -724,6 +839,8 @@ export function groupRoutes(app: FastifyInstance) {
       .parse(req.body);
 
     return withTx(async (c) => {
+      await requireMember(c, groupId, userId);
+      await lockGroup(c, groupId);
       await requireMember(c, groupId, userId);
       const { rows: existing } = await c.query<{
         id: string;
@@ -777,12 +894,7 @@ export function groupRoutes(app: FastifyInstance) {
         [expenseId, groupId, body.expenseDate, body.period, body.content, body.amount, splitLabel, body.notes],
       );
       await c.query("DELETE FROM group_expense_splits WHERE expense_id = $1", [expenseId]);
-      for (const memberId of uniqueSplits) {
-        await c.query(
-          "INSERT INTO group_expense_splits (expense_id, user_id, share_amount) VALUES ($1, $2, $3)",
-          [expenseId, memberId, shares[memberId]],
-        );
-      }
+      await insertSplitsBatch(c, expenseId, uniqueSplits, shares);
       await writeAudit(
         c,
         groupId,
@@ -816,6 +928,10 @@ export function groupRoutes(app: FastifyInstance) {
       .strictObject({ id: z.uuid(), expenseId: z.uuid() })
       .parse(req.params);
     return withTx(async (c) => {
+      await requireMember(c, groupId, userId);
+      await lockGroup(c, groupId);
+      await requireMember(c, groupId, userId);
+      await lockGroup(c, groupId);
       await requireMember(c, groupId, userId);
       const { rows: existing } = await c.query<{
         id: string;
@@ -958,6 +1074,14 @@ export function groupRoutes(app: FastifyInstance) {
     let emailPayload: { to: string; groupName: string } | null = null;
     await withTx(async (c) => {
       await requireMember(c, groupId, userId);
+      await lockGroup(c, groupId);
+      const { rows: cnt } = await c.query<{ c: string }>(
+        "SELECT count(*)::text AS c FROM group_members WHERE group_id = $1",
+        [groupId],
+      );
+      if (Number(cnt[0].c) >= MAX_MEMBERS_PER_GROUP) {
+        throw new ApiError(409, "GROUP_MEMBER_LIMIT", `Nhóm đã đạt tối đa ${MAX_MEMBERS_PER_GROUP} thành viên.`);
+      }
       const { rows: g } = await c.query<{ name: string }>("SELECT name FROM groups WHERE id = $1", [groupId]);
       const { rows: target } = await c.query<{ id: string }>(
         "SELECT id FROM users WHERE lower(email) = $1 AND is_locked = false",
@@ -1068,7 +1192,7 @@ export function groupRoutes(app: FastifyInstance) {
         throw new ApiError(409, "GROUP_MEMBER_LIMIT", `Nhóm đã đạt tối đa ${MAX_MEMBERS_PER_GROUP} thành viên.`);
       }
       const { rows: dup } = await c.query(
-        "SELECT 1 FROM group_invites WHERE group_id = $1 AND target_user_id = $2 AND status = 'pending_approval'",
+        "SELECT 1 FROM group_invites WHERE group_id = $1 AND target_user_id = $2 AND status = 'pending_approval' AND expires_at > now()",
         [groupId, userId],
       );
       if (!dup.length) {
@@ -1092,10 +1216,11 @@ export function groupRoutes(app: FastifyInstance) {
       .parse(req.params);
     return withTx(async (c) => {
       await requireOwner(c, groupId, userId);
+      await lockGroup(c, groupId);
       const { rows } = await c.query<{ target_user_id: string; full_name: string }>(
         `SELECT i.target_user_id, u.full_name
          FROM group_invites i JOIN users u ON u.id = i.target_user_id
-         WHERE i.id = $1 AND i.group_id = $2 AND i.status = 'pending_approval'
+         WHERE i.id = $1 AND i.group_id = $2 AND i.status = 'pending_approval' AND i.expires_at > now()
          FOR UPDATE OF i`,
         [inviteId, groupId],
       );
@@ -1112,6 +1237,7 @@ export function groupRoutes(app: FastifyInstance) {
         [groupId, rows[0].target_user_id],
       );
       await c.query("UPDATE group_invites SET status = 'accepted', updated_at = now() WHERE id = $1", [inviteId]);
+      await resetPendingSettlements(c, groupId, userId);
       await writeAudit(c, groupId, userId, "DUYỆT_THÀNH_VIÊN", rows[0].target_user_id, null, null, `Duyệt ${rows[0].full_name} vào nhóm`);
       return ok({ approved: true });
     });
@@ -1147,6 +1273,7 @@ export function groupRoutes(app: FastifyInstance) {
       );
       if (!rows.length) throw new ApiError(404, "NOT_FOUND", "Lời mời không tồn tại hoặc đã hết hạn.");
       const groupId = rows[0].group_id;
+      await lockGroup(c, groupId);
       const { rows: cnt } = await c.query<{ c: string }>(
         "SELECT count(*)::text AS c FROM group_members WHERE group_id = $1",
         [groupId],
@@ -1159,6 +1286,7 @@ export function groupRoutes(app: FastifyInstance) {
         [groupId, userId],
       );
       await c.query("UPDATE group_invites SET status = 'accepted', updated_at = now() WHERE id = $1", [inviteId]);
+      await resetPendingSettlements(c, groupId, userId);
       await writeAudit(c, groupId, userId, "VÀO_NHÓM", userId, null, null, `${me.fullName} đã tham gia nhóm`);
       return ok({ groupId });
     });
@@ -1176,19 +1304,16 @@ export function groupRoutes(app: FastifyInstance) {
     return ok({ declined: true });
   });
 
-  // Confirm past month settlement (requires exact fingerprint; locks CLOSED when all members confirm!)
+  // Confirm month settlement (past OR current month; requires all members confirming the exact same snapshot!)
   app.post("/groups/:id/settlements/confirm", async (req) => {
     const userId = uid(req);
     const groupId = idOf(req);
     const { monthKey, expectedFingerprint } = z
       .strictObject({ monthKey: month, expectedFingerprint: z.string().min(16).max(64) })
       .parse(req.body);
-    const currentMonth = today().slice(0, 7);
-    if (monthKey >= currentMonth) {
-      throw new ApiError(400, "CURRENT_MONTH", "Chỉ có thể quyết toán tháng đã qua.");
-    }
     return withTx(async (c) => {
       await requireMember(c, groupId, userId);
+      await lockGroup(c, groupId);
       const { rows: memberRows } = await c.query<{ user_id: string }>(
         "SELECT user_id FROM group_members WHERE group_id = $1",
         [groupId],
@@ -1249,7 +1374,14 @@ export function groupRoutes(app: FastifyInstance) {
           nextStatus,
           fp,
           JSON.stringify(confirmations),
-          allConfirmed ? JSON.stringify({ total, count: expenses.length }) : null,
+          allConfirmed
+            ? JSON.stringify({
+                total,
+                count: expenses.length,
+                memberCount: memberRows.length,
+                memberIds: memberRows.map((m) => m.user_id),
+              })
+            : null,
           closedAt,
           userId,
         ],
@@ -1282,16 +1414,17 @@ export function groupRoutes(app: FastifyInstance) {
       .parse(req.body);
     return withTx(async (c) => {
       await requireOwner(c, groupId, userId);
+      await lockGroup(c, groupId);
       const { rows } = await c.query(
         `UPDATE group_month_settlements
          SET status = 'OPEN', revision = revision + 1, fingerprint = '', confirmations = '{}'::jsonb,
              snapshot = NULL, closed_at = NULL, updated_by = $3, updated_at = now()
-         WHERE group_id = $1 AND month_key = $2
+         WHERE group_id = $1 AND month_key = $2 AND status = 'CLOSED'
          RETURNING group_id`,
         [groupId, monthKey, userId],
       );
       if (!rows.length) {
-        throw new ApiError(404, "NOT_FOUND", "Tháng này chưa có trạng thái quyết toán.");
+        throw new ApiError(409, "MONTH_NOT_CLOSED", "Chỉ có thể mở lại tháng đã quyết toán.");
       }
       await writeAudit(c, groupId, userId, "MỞ_LẠI_THÁNG", monthKey, null, null, reason);
       return ok({ reopened: true });
@@ -1312,6 +1445,7 @@ export function groupRoutes(app: FastifyInstance) {
     }
     return withTx(async (c) => {
       await requireOwner(c, groupId, userId);
+      await lockGroup(c, groupId);
       const { rows: targetRows } = await c.query<{
         role: "owner" | "member";
         full_name: string;
@@ -1351,6 +1485,13 @@ export function groupRoutes(app: FastifyInstance) {
         "DELETE FROM group_members WHERE group_id = $1 AND user_id = $2",
         [groupId, memberId],
       );
+      await c.query(
+        `UPDATE group_invites
+         SET status = 'revoked', updated_at = now()
+         WHERE group_id = $1 AND target_user_id = $2 AND status IN ('pending', 'pending_approval')`,
+        [groupId, memberId],
+      );
+      await resetPendingSettlements(c, groupId, userId);
       await writeAudit(
         c,
         groupId,
@@ -1370,6 +1511,8 @@ export function groupRoutes(app: FastifyInstance) {
     const userId = uid(req);
     const groupId = idOf(req);
     return withTx(async (c) => {
+      await requireOwner(c, groupId, userId);
+      await lockGroup(c, groupId);
       await requireOwner(c, groupId, userId);
       const { rows: unsettledRows } = await c.query<{ mk: string }>(
         `SELECT DISTINCT to_char(e.expense_date, 'YYYY-MM') AS mk
@@ -1397,5 +1540,314 @@ export function groupRoutes(app: FastifyInstance) {
       if (!rows.length) throw new ApiError(404, "NOT_FOUND", "Không tìm thấy nhóm.");
       return ok({ deleted: true });
     });
+  });
+
+  // Cut part (or all) of an existing personal expense into a group atomically
+  app.post("/transactions/:id/move-to-group", async (req) => {
+    const userId = uid(req);
+    const txId = idOf(req);
+    const body = z
+      .strictObject({
+        groupId: z.uuid(),
+        transferAmount: z.number().int().positive().max(1_000_000_000),
+        expenseDate: day,
+        period: z.enum(PERIODS),
+        content: label(200),
+        splitMemberIds: z.array(z.uuid()).min(1).max(MAX_MEMBERS_PER_GROUP),
+        selectedItemIndexes: z.array(z.number().int().min(0).max(500)).optional(),
+        expectedAmount: z.number().int().positive().max(1_000_000_000).optional(),
+        expectedItemsCount: z.number().int().min(0).max(500).optional(),
+        idempotencyKey: z.string().trim().min(8).max(80).optional(),
+        notes: z.string().trim().max(500).optional().default(""),
+      })
+      .parse(req.body);
+
+    const result = await withTx(async (c) => {
+      // Lock the group first in the same order as add/edit/delete/remove-member/delete-group.
+      await requireMember(c, body.groupId, userId);
+      await lockGroup(c, body.groupId);
+      await requireMember(c, body.groupId, userId);
+
+      // Idempotency guard: if this exact split request already succeeded, return its result without double-deducting.
+      if (body.idempotencyKey) {
+        const { rows: prevRows } = await c.query<{
+          target_id: string;
+          after_snapshot: { amount?: number; remainingAmount?: number } | null;
+        }>(
+          `SELECT target_id, after_snapshot
+           FROM group_audit_logs
+           WHERE group_id = $1 AND actor_user_id = $2
+             AND action = 'CẮT_TỪ_SỔ_CHI'
+             AND after_snapshot->>'idempotencyKey' = $3
+           ORDER BY created_at DESC LIMIT 1`,
+          [body.groupId, userId, body.idempotencyKey],
+        );
+        if (prevRows[0]) {
+          const snap = prevRows[0].after_snapshot ?? {};
+          const prevRemaining = Number(snap.remainingAmount ?? 0);
+          return {
+            groupId: body.groupId,
+            groupExpenseId: prevRows[0].target_id,
+            transferAmount: Number(snap.amount ?? body.transferAmount),
+            remainingAmount: prevRemaining,
+            deletedPersonal: prevRemaining === 0,
+          };
+        }
+      }
+
+      const { rows: txRows } = await c.query<{
+        id: string;
+        amount: string;
+        direction: string;
+        status: string;
+        transaction_date: Date;
+        description: string;
+        receipt_details: {
+          merchant?: string;
+          items?: Array<{ name: string; quantity?: number; amount: number }>;
+          note?: string;
+        } | null;
+        sepay_tx_id: string | null;
+      }>(
+        `SELECT id, amount::text, direction, status, transaction_date, description, receipt_details, sepay_tx_id::text
+         FROM transactions
+         WHERE id = $1 AND user_id = $2
+         FOR UPDATE`,
+        [txId, userId],
+      );
+      const personal = txRows[0];
+      if (!personal) {
+        throw new ApiError(404, "NOT_FOUND", "Không tìm thấy khoản chi cá nhân.");
+      }
+      if (personal.direction !== "out" || personal.status === "cancelled") {
+        throw new ApiError(400, "INVALID_TRANSACTION", "Chỉ có thể tách khoản chi đang hiệu lực.");
+      }
+      if (personal.status === "pending") {
+        throw new ApiError(
+          400,
+          "PENDING_TRANSACTION",
+          "Khoản chi đang chờ xác nhận ngân hàng, chưa thể tách sang nhóm.",
+        );
+      }
+      requireOpenPeriod(personal.transaction_date);
+
+      const originalAmount = Number(personal.amount);
+      const rawItems = Array.isArray(personal.receipt_details?.items)
+        ? personal.receipt_details!.items!
+        : [];
+      if (body.expectedAmount !== undefined && body.expectedAmount !== originalAmount) {
+        throw new ApiError(
+          409,
+          "STALE_DATA",
+          "Số tiền khoản chi cá nhân đã thay đổi. Vui lòng mở lại trước khi tách.",
+        );
+      }
+      if (body.expectedItemsCount !== undefined && body.expectedItemsCount !== rawItems.length) {
+        throw new ApiError(
+          409,
+          "STALE_DATA",
+          "Danh sách món trên hóa đơn đã thay đổi. Vui lòng mở lại trước khi tách.",
+        );
+      }
+
+      // Compute transfer amount and updated receipt_details cleanly on the server.
+      let groupNotes = body.notes;
+      let nextReceiptDetails = personal.receipt_details;
+      let hasReceiptUpdate = false;
+      let transferAmount = body.transferAmount;
+
+      if (body.selectedItemIndexes !== undefined) {
+        const pickedList = body.selectedItemIndexes;
+        const picked = new Set(pickedList);
+        if (picked.size !== pickedList.length || picked.size === 0) {
+          throw new ApiError(400, "INVALID_ITEMS", "Danh sách món được chọn không hợp lệ.");
+        }
+        for (const idx of picked) {
+          if (idx < 0 || idx >= rawItems.length) {
+            throw new ApiError(
+              409,
+              "STALE_DATA",
+              "Chỉ số món trên hóa đơn không còn hợp lệ. Vui lòng tải lại hóa đơn.",
+            );
+          }
+        }
+        const movedItems = rawItems.filter((_, idx) => picked.has(idx));
+        const keptItems = rawItems.filter((_, idx) => !picked.has(idx));
+        const serverSum = movedItems.reduce(
+          (sum, it) => sum + Math.round(Number(it.amount || 0)),
+          0,
+        );
+        if (serverSum <= 0) {
+          throw new ApiError(400, "INVALID_ITEMS", "Tổng các món chọn phải lớn hơn 0đ.");
+        }
+        if (serverSum !== body.transferAmount) {
+          throw new ApiError(
+            409,
+            "AMOUNT_MISMATCH",
+            "Tổng tiền các món đã thay đổi. Vui lòng mở lại hóa đơn để tách.",
+          );
+        }
+        transferAmount = serverSum;
+        const movedSummary = movedItems
+          .map((it) =>
+            it.quantity && it.quantity > 1
+              ? `${it.name} x${it.quantity} (${Number(it.amount).toLocaleString("vi-VN")}đ)`
+              : `${it.name} (${Number(it.amount).toLocaleString("vi-VN")}đ)`,
+          )
+          .join(", ");
+        if (!groupNotes) {
+          groupNotes = movedSummary.slice(0, 500);
+        }
+        nextReceiptDetails =
+          keptItems.length > 0 || personal.receipt_details?.merchant || personal.receipt_details?.note
+            ? {
+                ...(personal.receipt_details?.merchant
+                  ? { merchant: personal.receipt_details.merchant }
+                  : {}),
+                ...(personal.receipt_details?.note
+                  ? { note: personal.receipt_details.note }
+                  : {}),
+                items: keptItems,
+              }
+            : null;
+        hasReceiptUpdate = true;
+      }
+
+      if (transferAmount > originalAmount) {
+        throw new ApiError(
+          400,
+          "AMOUNT_EXCEEDS_ORIGINAL",
+          `Số tiền tách sang nhóm không được vượt quá khoản chi gốc (${originalAmount.toLocaleString("vi-VN")}đ).`,
+        );
+      }
+      const remainingAmount = originalAmount - transferAmount;
+
+      // L04: When splitting by manual amount on an itemized receipt, append an
+      // adjustment line so sum(items) stays exactly equal to remainingAmount.
+      if (!hasReceiptUpdate && remainingAmount > 0 && rawItems.length > 0) {
+        const currentSum = rawItems.reduce(
+          (sum, it) => sum + Math.round(Number(it.amount || 0)),
+          0,
+        );
+        const diff = remainingAmount - currentSum;
+        if (diff !== 0) {
+          const kept = rawItems.slice(0, 49);
+          const keptSum = kept.reduce(
+            (sum, it) => sum + Math.round(Number(it.amount || 0)),
+            0,
+          );
+          const adjAmount = remainingAmount - keptSum;
+          const adjLine = {
+            name: `Đã tách sang nhóm (${body.content})`.slice(0, 160),
+            amount: adjAmount,
+          };
+          nextReceiptDetails = {
+            ...(personal.receipt_details?.merchant
+              ? { merchant: personal.receipt_details.merchant }
+              : {}),
+            ...(personal.receipt_details?.note
+              ? { note: personal.receipt_details.note }
+              : {}),
+            items: [...kept, adjLine],
+          };
+          hasReceiptUpdate = true;
+        }
+      }
+
+      const { rows: members } = await c.query<{ user_id: string; full_name: string }>(
+        `SELECT gm.user_id, u.full_name
+         FROM group_members gm JOIN users u ON u.id = gm.user_id
+         WHERE gm.group_id = $1`,
+        [body.groupId],
+      );
+      const memberMap = new Map(members.map((m) => [m.user_id, m.full_name]));
+      const uniqueSplits = [...new Set(body.splitMemberIds)];
+      for (const id of uniqueSplits) {
+        if (!memberMap.has(id)) {
+          throw new ApiError(400, "INVALID_MEMBER", "Thành viên chia tiền không thuộc nhóm.");
+        }
+      }
+
+      const mk = body.expenseDate.slice(0, 7);
+      await prepareMonthMutation(c, body.groupId, [mk], userId);
+      const splitLabel =
+        uniqueSplits.length === members.length
+          ? "Tất cả"
+          : uniqueSplits.map((id) => memberMap.get(id)!).join(" + ").slice(0, 255);
+      const shares = splitAmountEvenly(transferAmount, uniqueSplits);
+
+      const { rows: expRows } = await c.query<{ id: string }>(
+        `INSERT INTO group_expenses (group_id, expense_date, period, paid_by, content, amount, split_label, notes)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         RETURNING id`,
+        [
+          body.groupId,
+          body.expenseDate,
+          body.period,
+          userId,
+          body.content,
+          transferAmount,
+          splitLabel,
+          groupNotes,
+        ],
+      );
+      const groupExpenseId = expRows[0].id;
+      await insertSplitsBatch(c, groupExpenseId, uniqueSplits, shares);
+
+      if (remainingAmount === 0) {
+        if (personal.sepay_tx_id != null) {
+          // Reserve sepay_tx_id so webhook/reconcile will never re-import this paid transaction.
+          await c.query(
+            "UPDATE transactions SET status = 'cancelled', updated_at = now() WHERE id = $1 AND user_id = $2",
+            [txId, userId],
+          );
+        } else {
+          await c.query("DELETE FROM transactions WHERE id = $1 AND user_id = $2", [
+            txId,
+            userId,
+          ]);
+        }
+      } else if (hasReceiptUpdate) {
+        await c.query(
+          "UPDATE transactions SET amount = $3, receipt_details = $4::jsonb, updated_at = now() WHERE id = $1 AND user_id = $2",
+          [txId, userId, remainingAmount, nextReceiptDetails ? JSON.stringify(nextReceiptDetails) : null],
+        );
+      } else {
+        await c.query(
+          "UPDATE transactions SET amount = $3, updated_at = now() WHERE id = $1 AND user_id = $2",
+          [txId, userId, remainingAmount],
+        );
+      }
+
+      await writeAudit(
+        c,
+        body.groupId,
+        userId,
+        "CẮT_TỪ_SỔ_CHI",
+        groupExpenseId,
+        { originalAmount, description: personal.description },
+        {
+          expenseDate: body.expenseDate,
+          period: PERIOD_LABEL[body.period],
+          content: body.content,
+          amount: transferAmount,
+          remainingAmount,
+          splitLabel,
+          ...(body.idempotencyKey ? { idempotencyKey: body.idempotencyKey } : {}),
+        },
+        `Cắt ${transferAmount.toLocaleString("vi-VN")}đ từ sổ chi cá nhân (${body.content})`,
+      );
+
+      return {
+        groupId: body.groupId,
+        groupExpenseId,
+        transferAmount,
+        remainingAmount,
+        deletedPersonal: remainingAmount === 0,
+      };
+    });
+
+    invalidate(userId);
+    return ok(result);
   });
 }

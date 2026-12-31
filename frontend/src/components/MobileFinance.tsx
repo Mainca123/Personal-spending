@@ -16,6 +16,7 @@ import { AdaptiveDialog, Button } from "./ui";
 import { checkPending, rememberPending } from "../hooks/useReturnFromBank";
 import { ExpenseForm } from "../features/expenses/ExpenseForm";
 import { ReceiptDetailsView } from "../features/expenses/ReceiptDetailsBox";
+import { MoveToGroupDialog } from "../features/groups/MoveToGroupDialog";
 import {
   hasReceiptDetails,
   isEditableExpense,
@@ -103,6 +104,7 @@ export function MobileTransactions({
 }) {
   const [selected, select] = useState<Transaction>();
   const [editing, setEditing] = useState<Transaction>();
+  const [moving, setMoving] = useState<Transaction>();
   const user = useAuth((s) => s.session!.user.id);
   const groups = new Map<string, Transaction[]>();
   for (const t of rows) {
@@ -217,24 +219,50 @@ export function MobileTransactions({
               {selected.recipientName && <p>{selected.recipientName}</p>}
               {selected.recipientAccount && <p>{selected.recipientAccount}</p>}
               <ReceiptDetailsView details={selected.receiptDetails} />
-              {isEditableExpense(selected.source) &&
+              {(isEditableExpense(selected.source) ||
+                (selected.direction === "out" &&
+                  selected.status === "confirmed")) &&
                 !expenseLocked(selected.transactionDate) && (
-                  <Button
-                    type="button"
-                    onClick={() => {
-                      const target = selected;
-                      select(undefined);
-                      setEditing(target);
-                    }}
-                  >
-                    Sửa khoản chi
-                  </Button>
+                  <div className="chips">
+                    {isEditableExpense(selected.source) && (
+                      <Button
+                        type="button"
+                        onClick={() => {
+                          const target = selected;
+                          select(undefined);
+                          setEditing(target);
+                        }}
+                      >
+                        Sửa khoản chi
+                      </Button>
+                    )}
+                    {selected.direction === "out" &&
+                      selected.status === "confirmed" && (
+                        <Button
+                          type="button"
+                          onClick={() => {
+                            const target = selected;
+                            select(undefined);
+                            setMoving(target);
+                          }}
+                        >
+                          Tách sang nhóm
+                        </Button>
+                      )}
+                  </div>
                 )}
             </div>
           </AdaptiveDialog>
         ))}
       {editing && (
         <ExpenseForm item={editing} close={() => setEditing(undefined)} />
+      )}
+      {moving && (
+        <MoveToGroupDialog
+          item={moving}
+          close={() => setMoving(undefined)}
+          moved={() => setMoving(undefined)}
+        />
       )}
     </>
   );

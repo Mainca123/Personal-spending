@@ -12,7 +12,8 @@ export function BudgetMeter({ budget: b }: { budget: Budget }) {
       </div>
     );
   }
-  const reached = b.percentUsed >= 100;
+  const reached = b.spentAmount >= b.amountLimit;
+  const exceeded = !minimum && b.spentAmount > b.amountLimit;
   const level = minimum ? (reached ? "safe" : "warning") : b.alertLevel;
   let status;
   let detail;
@@ -22,11 +23,13 @@ export function BudgetMeter({ budget: b }: { budget: Budget }) {
       ? `Đã đạt ${money(b.spentAmount)} / ${money(b.amountLimit)} (100%+)`
       : `Đã đạt ${money(b.spentAmount)} / Tối thiểu ${money(b.amountLimit)} · Còn thiếu ${money(b.remainingAmount)}`;
   } else {
-    status = b.alertLevel === "safe"
-      ? "An toàn"
-      : b.alertLevel === "warning"
-        ? "Sắp vượt"
-        : "Vượt " + money(Math.max(0, -b.remainingAmount));
+    status = exceeded
+      ? "Vượt " + money(b.spentAmount - b.amountLimit)
+      : b.spentAmount === b.amountLimit
+        ? "Chạm hạn mức"
+        : b.alertLevel === "warning"
+          ? "Sắp vượt"
+          : "An toàn";
     detail = `${money(b.spentAmount)} / ${money(b.amountLimit)} · ${Math.round(b.percentUsed)}%`;
   }
   return (

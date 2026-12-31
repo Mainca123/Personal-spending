@@ -31,17 +31,16 @@ import {
   ErrorText,
   notify,
 } from "../../components/ui";
-import { CurrencyInput } from "../../components/ui/CurrencyInput";
+import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { apiClient, useAuth } from "../../lib/api";
 import { client } from "../../lib/data";
 import { dateKey, dateTime, money } from "../../lib/format";
+import { GroupExpenseDialog } from "./GroupExpenseDialog";
 import {
   balanceText,
-  GROUP_PERIODS,
   useGroupTitle,
   type GroupDetail,
   type GroupExpense,
-  type GroupPeriod,
   type SearchUserResult,
 } from "./types";
 import "./groups.css";
@@ -63,6 +62,12 @@ export default function GroupDetailPage() {
   const [reopening, setReopening] = useState(false);
   const [deletingGroup, setDeletingGroup] = useState(false);
   const [removingMember, setRemovingMember] = useState<GroupDetail["members"][number] | null>(null);
+  const [confirmingSettlement, setConfirmingSettlement] = useState(false);
+  const [pendingAction, setPendingAction] = useState<
+    | { type: "approve"; req: GroupDetail["pendingApprovals"][number] }
+    | { type: "decline"; req: GroupDetail["pendingApprovals"][number] }
+    | null
+  >(null);
   const [showAudit, setShowAudit] = useState(false);
 
   const queryKey = ["group", id, month, userId];
@@ -371,14 +376,21 @@ export default function GroupDetailPage() {
                   </Button>
                 )}
               </>
-            ) : !settlement.past ? (
-              <small className="muted">
-                Chỉ có thể chốt quyết toán sau khi tháng này kết thúc.
-              </small>
             ) : !summary.expenseCount ? (
               <small className="muted">Tháng này chưa có khoản chi để quyết toán.</small>
             ) : (
               <>
+                {!settlement.past && (
+                  <p className="notice warning" role="status">
+                    Đây là tháng hiện tại. Khi đủ{" "}
+                    <strong>
+                      {settlement.totalMembers}/{settlement.totalMembers}
+                    </strong>{" "}
+                    thành viên xác nhận đóng chi tiêu, sổ tháng này sẽ{" "}
+                    <strong>khóa lại</strong> để quyết toán (không thêm/sửa được
+                    chi tiêu nữa trừ khi trưởng nhóm mở lại).
+                  </p>
+                )}
                 <small className="muted">
                   Đã xác nhận: {settlement.confirmations.length}/{settlement.totalMembers} thành viên.
                   Mỗi người chỉ xác nhận 1 lần. Mọi sửa đổi khoản chi sẽ hủy các xác nhận cũ để kiểm tra lại.
@@ -397,11 +409,13 @@ export default function GroupDetailPage() {
                   <Button
                     className="primary"
                     disabled={confirmMonth.isPending}
-                    onClick={() => confirmMonth.mutate()}
+                    onClick={() => setConfirmingSettlement(true)}
                   >
                     {confirmMonth.isPending
                       ? "Đang xác nhận…"
-                      : "Xác nhận quyết toán tháng"}
+                      : !settlement.past
+                        ? "Xác nhận đóng & quyết toán tháng"
+                        : "Xác nhận quyết toán tháng"}
                   </Button>
                 )}
               </>
@@ -463,7 +477,7 @@ export default function GroupDetailPage() {
                       <Button
                         aria-label="Từ chối"
                         disabled={approveReq.isPending || declineReq.isPending}
-                        onClick={() => declineReq.mutate(req.id)}
+                        onClick={() => setPendingAction({ type: "decline", req })}
                       >
                         <X size={15} />
                       </Button>
@@ -471,7 +485,7 @@ export default function GroupDetailPage() {
                         className="primary"
                         aria-label="Duyệt"
                         disabled={approveReq.isPending || declineReq.isPending}
-                        onClick={() => approveReq.mutate(req.id)}
+                        onClick={() => setPendingAction({ type: "approve", req })}
                       >
                         <Check size={15} />
                       </Button>
@@ -626,191 +640,103 @@ export default function GroupDetailPage() {
           }}
         />
       )}
+
+      {confirmingSettlement && (
+        <ConfirmDialog
+          title={
+            !settlement.past
+              ? `Đóng & quyết toán ${formatMonthLabel(month)}`
+              : `Xác nhận quyết toán ${formatMonthLabel(month)}`
+          }
+          message={
+            <p>
+              Số dư của bạn tháng này:{" "}
+              <strong>
+                {summary.myBalance === 0
+                  ? "Cân bằng (0đ)"
+                  : summary.myBalance > 0
+                    ? `Được nhận +${money(summary.myBalance)}`
+                    : `Cần trả −${money(Math.abs(summary.myBalance))}`}
+              </strong>{" "}
+              (đã chi {money(summary.myPaid)}, chịu {money(summary.myOwed)}).
+            </p>
+          }
+          warning={
+            <>
+              Mỗi người chỉ xác nhận <strong>1 lần</strong> cho bản số liệu này.
+              Khi đủ{" "}
+              <strong>
+                {settlement.totalMembers}/{settlement.totalMembers}
+              </strong>{" "}
+              thành viên xác nhận, tháng sẽ bị khóa và không thể thêm/sửa khoản
+              chi trừ khi trưởng nhóm mở lại.
+            </>
+          }
+          confirmLabel={
+            !settlement.past ? "Xác nhận đóng tháng" : "Xác nhận quyết toán"
+          }
+          pending={confirmMonth.isPending}
+          error={confirmMonth.error}
+          onClose={() => setConfirmingSettlement(false)}
+          onConfirm={() => {
+            confirmMonth.mutate(undefined, {
+              onSuccess: () => setConfirmingSettlement(false),
+            });
+          }}
+        />
+      )}
+
+      {pendingAction && (
+        <ConfirmDialog
+          title={
+            pendingAction.type === "approve"
+              ? "Duyệt thành viên vào nhóm"
+              : "Từ chối yêu cầu tham gia"
+          }
+          message={
+            pendingAction.type === "approve" ? (
+              <p>
+                Thêm <strong>{pendingAction.req.fullName}</strong> vào nhóm{" "}
+                <strong>{group.name}</strong>?
+              </p>
+            ) : (
+              <p>
+                Từ chối yêu cầu tham gia của{" "}
+                <strong>{pendingAction.req.fullName}</strong>?
+              </p>
+            )
+          }
+          warning={
+            pendingAction.type === "approve"
+              ? "Thành viên mới sẽ xem được toàn bộ chi tiêu trong nhóm. Nếu có tháng đang chờ xác nhận quyết toán, các xác nhận cũ sẽ được reset để mọi người kiểm tra lại."
+              : undefined
+          }
+          confirmLabel={
+            pendingAction.type === "approve" ? "Duyệt vào nhóm" : "Từ chối"
+          }
+          danger={pendingAction.type === "decline"}
+          pending={approveReq.isPending || declineReq.isPending}
+          error={
+            pendingAction.type === "approve"
+              ? approveReq.error
+              : declineReq.error
+          }
+          onClose={() => setPendingAction(null)}
+          onConfirm={() => {
+            const target = pendingAction;
+            if (target.type === "approve") {
+              approveReq.mutate(target.req.id, {
+                onSuccess: () => setPendingAction(null),
+              });
+            } else {
+              declineReq.mutate(target.req.id, {
+                onSuccess: () => setPendingAction(null),
+              });
+            }
+          }}
+        />
+      )}
     </div>
-  );
-}
-
-export function GroupExpenseDialog({
-  groupId,
-  members,
-  expense,
-  defaultDate,
-  close,
-  saved,
-}: {
-  groupId: string;
-  members: GroupDetail["members"];
-  expense?: GroupExpense;
-  defaultDate: string;
-  close: () => void;
-  saved: () => void;
-}) {
-  const [expenseDate, setExpenseDate] = useState(expense?.expenseDate ?? defaultDate);
-  const [period, setPeriod] = useState<GroupPeriod>(expense?.period ?? "evening");
-  const [content, setContent] = useState(expense?.content ?? "");
-  const [amount, setAmount] = useState(expense ? String(expense.amount) : "");
-  const [notes, setNotes] = useState(expense?.notes ?? "");
-  const [splitIds, setSplitIds] = useState<string[]>(
-    expense ? expense.splits.map((s) => s.userId) : members.map((m) => m.id),
-  );
-
-  const numericAmount = Number(amount) || 0;
-  const perPerson =
-    numericAmount > 0 && splitIds.length > 0
-      ? Math.round(numericAmount / splitIds.length)
-      : 0;
-
-  const toggle = (memberId: string) =>
-    setSplitIds((prev) =>
-      prev.includes(memberId)
-        ? prev.filter((id) => id !== memberId)
-        : [...prev, memberId],
-    );
-
-  const save = useMutation({
-    mutationFn: () => {
-      if (!splitIds.length) throw new Error("Chọn ít nhất 1 người cùng chịu khoản chi.");
-      const body = {
-        expenseDate,
-        period,
-        content: content.trim(),
-        amount: Math.round(numericAmount),
-        splitMemberIds: splitIds,
-        notes: notes.trim(),
-      };
-      return expense
-        ? apiClient.patch(`/groups/${groupId}/expenses/${expense.id}`, body)
-        : apiClient.post(`/groups/${groupId}/expenses`, body);
-    },
-    onSuccess: () => {
-      notify(expense ? "Đã cập nhật khoản chi nhóm." : "Đã thêm khoản chi nhóm.");
-      saved();
-    },
-  });
-
-  const remove = useMutation({
-    mutationFn: () => apiClient.delete(`/groups/${groupId}/expenses/${expense!.id}`),
-    onSuccess: () => {
-      notify("Đã xóa khoản chi nhóm.");
-      saved();
-    },
-  });
-
-  const busy = save.isPending || remove.isPending;
-
-  return (
-    <AdaptiveDialog
-      title={expense ? "Sửa khoản chi nhóm" : "Thêm khoản chi nhóm"}
-      onClose={() => {
-        if (!busy) close();
-      }}
-    >
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          save.mutate();
-        }}
-      >
-        <fieldset disabled={busy}>
-          <label>
-            Ngày
-            <input
-              type="date"
-              value={expenseDate}
-              onChange={(e) => setExpenseDate(e.target.value)}
-              required
-            />
-          </label>
-          <div className="field-group">
-            <span className="field-label">Buổi</span>
-            <div className="period-chips">
-              {GROUP_PERIODS.map((p) => (
-                <button
-                  key={p.value}
-                  type="button"
-                  aria-pressed={period === p.value}
-                  onClick={() => setPeriod(p.value)}
-                >
-                  {p.label}
-                </button>
-              ))}
-            </div>
-          </div>
-          <CurrencyInput label="Số tiền (đ)" value={amount} onChange={setAmount} />
-          <label>
-            Nội dung chi tiêu
-            <input
-              value={content}
-              onChange={(e) => setContent(e.target.value)}
-              placeholder="Ví dụ: Đi chợ, tiền điện, ăn lẩu…"
-              maxLength={200}
-              required
-            />
-          </label>
-          <div className="field-group">
-            <div className="heading">
-              <span className="field-label">Chia cho ai?</span>
-              <button
-                type="button"
-                className="pocket-link"
-                onClick={() => setSplitIds(members.map((m) => m.id))}
-              >
-                Tất cả
-              </button>
-            </div>
-            <div className="split-member-grid">
-              {members.map((m) => {
-                const selected = splitIds.includes(m.id);
-                return (
-                  <button
-                    key={m.id}
-                    type="button"
-                    className={"split-chip" + (selected ? " active" : "")}
-                    aria-pressed={selected}
-                    onClick={() => toggle(m.id)}
-                  >
-                    <Avatar name={m.fullName} url={m.avatarUrl} size={24} />
-                    <span className="split-chip-name">{m.fullName}</span>
-                    {selected && (
-                      <Check size={14} className="split-chip-check" aria-hidden="true" />
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-            {perPerson > 0 && (
-              <small className="split-preview">
-                Chia đều {splitIds.length} người → mỗi người chịu ~{money(perPerson)}
-              </small>
-            )}
-          </div>
-          <label>
-            Ghi chú (tùy chọn)
-            <input
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              maxLength={500}
-            />
-          </label>
-          <ErrorText error={save.error || remove.error} />
-          <Button type="submit" className="primary">
-            {save.isPending ? "Đang lưu…" : "Lưu khoản chi"}
-          </Button>
-          {expense && (
-            <Button
-              type="button"
-              className="danger"
-              onClick={() => {
-                if (confirm("Xóa khoản chi này? Nhật ký sẽ lưu lại thao tác xóa."))
-                  remove.mutate();
-              }}
-            >
-              <Trash2 size={15} /> Xóa khoản chi
-            </Button>
-          )}
-        </fieldset>
-      </form>
-    </AdaptiveDialog>
   );
 }
 
@@ -832,6 +758,7 @@ function InviteDialog({
   const [q, setQ] = useState("");
   const [email, setEmail] = useState("");
   const [emailMsg, setEmailMsg] = useState("");
+  const [confirmRevoke, setConfirmRevoke] = useState(false);
 
   const createLink = useMutation({
     mutationFn: () =>
@@ -931,12 +858,34 @@ function InviteDialog({
               type="button"
               className="danger"
               disabled={revokeLink.isPending}
-              onClick={() => revokeLink.mutate()}
+              onClick={() => setConfirmRevoke(true)}
             >
               Thu hồi link hiện tại
             </Button>
           )}
         </div>
+      )}
+
+      {confirmRevoke && (
+        <ConfirmDialog
+          title="Thu hồi link mời"
+          message={
+            <p>
+              Link mời hiện tại sẽ ngừng hoạt động ngay lập tức. Người đang giữ
+              link cũ sẽ không thể gửi yêu cầu tham gia nữa.
+            </p>
+          }
+          confirmLabel="Thu hồi link"
+          danger
+          pending={revokeLink.isPending}
+          error={revokeLink.error}
+          onClose={() => setConfirmRevoke(false)}
+          onConfirm={() =>
+            revokeLink.mutate(undefined, {
+              onSuccess: () => setConfirmRevoke(false),
+            })
+          }
+        />
       )}
 
       {tab === "search" && (

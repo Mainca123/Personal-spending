@@ -9,7 +9,12 @@ export function budgetUsage(
   if (budgetType === "min") {
     alertLevel = spentAmount >= amountLimit ? "safe" : "warning";
   } else {
-    alertLevel = percent >= 100 ? "exceeded" : percent >= warnThreshold ? "warning" : "safe";
+    alertLevel =
+      spentAmount >= amountLimit
+        ? "exceeded"
+        : spentAmount * 100 >= warnThreshold * amountLimit
+          ? "warning"
+          : "safe";
   }
   return {
     spentAmount,

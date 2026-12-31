@@ -97,6 +97,7 @@ export interface GroupDetail {
   settlement: {
     month: string;
     past: boolean;
+    isCurrentMonth?: boolean;
     closed: boolean;
     fingerprint: string;
     revision: number;

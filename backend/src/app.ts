@@ -55,6 +55,7 @@ export async function buildApp(
     "/api/v1/reflections",
     "/api/v1/reflections/history",
     "/api/v1/groups/:id",
+    "/api/v1/groups/:id/members",
     "/api/v1/groups/users/search",
   ]);
   const empty = z.strictObject({});

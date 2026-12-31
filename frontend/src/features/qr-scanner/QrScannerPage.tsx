@@ -13,6 +13,12 @@ import {
   type Category,
   type Transaction,
 } from "../../lib/types";
+import {
+  defaultGroupPeriod,
+  GroupAssignToggle,
+  saveQrGroupTarget,
+  type GroupAssignValue,
+} from "../groups/GroupAssignToggle";
 import { monthKey, money } from "../../lib/format";
 import { bankDeeplink } from "../../lib/deeplink";
 import type { VietQR } from "../../lib/vietqr";
@@ -68,6 +74,14 @@ function Payment({ qr, reset }: { qr: VietQR; reset: () => void }) {
     [category, setCategory] = useState(""),
     [note, setNote] = useState(""),
     [amount, setAmount] = useState("");
+  const [groupAssign, setGroupAssign] = useState<GroupAssignValue>(() => ({
+    enabled: false,
+    groupId: "",
+    groupName: "",
+    period: defaultGroupPeriod(),
+    splitMemberIds: [],
+  }));
+  const [groupReady, setGroupReady] = useState(true);
   const linked = accounts.data ?? [];
   const bank =
     linked.find((a) => a.id === bankId) ??
@@ -103,6 +117,18 @@ function Payment({ qr, reset }: { qr: VietQR; reset: () => void }) {
         recipientAccount: qr.accountNumber,
         recipientName: qr.recipientName.trim() || undefined,
       });
+      if (groupAssign.enabled) {
+        if (!groupAssign.groupId || !groupAssign.splitMemberIds.length) {
+          throw Error("Hãy chọn nhóm và người cùng chịu khoản chi.");
+        }
+        saveQrGroupTarget(res.transaction.id, {
+          groupId: groupAssign.groupId,
+          groupName: groupAssign.groupName,
+          period: groupAssign.period,
+          splitMemberIds: groupAssign.splitMemberIds,
+          content: note.trim().slice(0, 200),
+        });
+      }
       rememberPending(user, {
         id: res.transaction.id,
         auto: res.willAutoConfirmBySePay,
@@ -202,6 +228,13 @@ function Payment({ qr, reset }: { qr: VietQR; reset: () => void }) {
           {budget && budget.alertLevel !== "safe" && (
             <BudgetMeter budget={budget} />
           )}
+          <GroupAssignToggle
+            month={monthKey()}
+            value={groupAssign}
+            onChange={setGroupAssign}
+            onReadyChange={setGroupReady}
+            disabled={init.isPending || !!init.data}
+          />
           {accounts.isLoading && <small>Đang tải ngân hàng…</small>}
           {accounts.data?.length === 0 && (
             <Link to="/banks">+ Nối tài khoản ngân hàng</Link>
@@ -245,7 +278,11 @@ function Payment({ qr, reset }: { qr: VietQR; reset: () => void }) {
                 !bank ||
                 !category ||
                 !note.trim() ||
-                (value !== null && value < 1)
+                (value !== null && value < 1) ||
+                (groupAssign.enabled &&
+                  (!groupAssign.groupId ||
+                    !groupAssign.splitMemberIds.length ||
+                    !groupReady))
               }
             >
               {init.isPending

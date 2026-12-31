@@ -58,7 +58,7 @@ it.each([
 
 it("sums only unmet minimums and omits the banner once all minimums are met", () => {
   const now = "2026-12-30T12:00:00+07:00";
-  const met = { ...minimum, percentUsed: 100, remainingAmount: 0 };
+  const met = { ...minimum, spentAmount: 10000, percentUsed: 100, remainingAmount: 0 };
   const cap: Budget = { ...minimum, budgetType: "max" };
   expect(reminder(now, "2026-12", [met, cap])).toBe("");
   const banner = reminder(now, "2026-12", [
