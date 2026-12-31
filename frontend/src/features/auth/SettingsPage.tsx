@@ -1,18 +1,47 @@
+import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import {
-  BellRing,
-  ChevronRight,
-  KeyRound,
-  Landmark,
-  LogOut,
-  Tags,
-} from "lucide-react";
+import { BellRing, ChevronRight, KeyRound, LogOut } from "lucide-react";
 import { useDeviceType } from "../../hooks/useDeviceType";
-import { useMutation } from "@tanstack/react-query";
-import { apiClient, logout, useAuth } from "../../lib/api";
-import { Button, Card, ErrorText, notify } from "../../components/ui";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import {
+  apiClient,
+  logout,
+  updateCurrentUser,
+  useAuth,
+} from "../../lib/api";
+import { client } from "../../lib/data";
+import { env } from "../../lib/env";
+import type { User } from "../../lib/types";
+import {
+  AdaptiveDialog,
+  Button,
+  Card,
+  ErrorText,
+  notify,
+} from "../../components/ui";
 import { PasswordInput } from "../../components/ui/PasswordInput";
 import { ReminderSettings } from "./ReminderSettings";
+
+const nameCooldownMs = 30 * 86400_000;
+function nameCooldown(nameChangedAt?: string | null) {
+  if (!nameChangedAt) return null;
+  const nextAt = new Date(nameChangedAt).getTime() + nameCooldownMs;
+  const remaining = nextAt - Date.now();
+  if (remaining <= 0) return null;
+  return {
+    daysLeft: Math.ceil(remaining / 86400_000),
+    nextDate: new Intl.DateTimeFormat("vi-VN", {
+      timeZone: env.timezone,
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+    }).format(new Date(nextAt)),
+  };
+}
+
+function userInitial(name: string) {
+  return name.trim().slice(0, 1).toUpperCase() || "?";
+}
 
 export default function SettingsPage() {
   const user = useAuth((s) => s.session!.user);
@@ -20,6 +49,8 @@ export default function SettingsPage() {
   const [params] = useSearchParams();
   const tab = params.get("tab");
   const { mobile } = useDeviceType();
+
+  if (mobile && tab === "profile") return <ProfileScreen user={user} />;
   if (mobile && tab === "mail") return <ReminderSettings />;
   if (mobile && tab === "password")
     return (
@@ -28,42 +59,33 @@ export default function SettingsPage() {
         <ChangePassword />
       </Card>
     );
+
   return (
-    <>
+    <div className={mobile ? "hub-page" : "grid gap-5"}>
       <h1>Cài đặt</h1>
-      {mobile && (
+      {mobile ? (
         <>
           <section className="pocket-group">
-            <h2>Chi tiêu</h2>
-            <div className="pocket-list">
-              <Link className="pocket-row" to="/banks">
-                <span className="pocket-symbol" data-tone="car">
-                  <Landmark size={20} />
+            <h2 className="hub-label">Thông tin cá nhân</h2>
+            <div className="pocket-list hub-list">
+              <Link className="pocket-row" to="/settings?tab=profile">
+                <span className="avatar profile-avatar-sm" aria-hidden="true">
+                  {userInitial(user.fullName)}
                 </span>
                 <span className="pocket-copy">
-                  <strong>Ngân hàng</strong>
-                  <small>Nối tài khoản và cấu hình VietQR</small>
-                </span>
-                <ChevronRight size={17} />
-              </Link>
-              <Link className="pocket-row" to="/budgets?tab=categories">
-                <span className="pocket-symbol" data-tone="utensils">
-                  <Tags size={20} />
-                </span>
-                <span className="pocket-copy">
-                  <strong>Danh mục chi</strong>
-                  <small>Thêm, sửa và chọn biểu tượng</small>
+                  <strong>{user.fullName}</strong>
+                  <small>{user.email}</small>
                 </span>
                 <ChevronRight size={17} />
               </Link>
             </div>
           </section>
           <section className="pocket-group">
-            <h2>Nhắc nhở và tài khoản</h2>
-            <div className="pocket-list">
+            <h2 className="hub-label">Nhắc nhở &amp; bảo mật</h2>
+            <div className="pocket-list hub-list">
               <Link className="pocket-row" to="/settings?tab=mail">
                 <span className="pocket-symbol" data-tone="book">
-                  <BellRing size={20} />
+                  <BellRing size={19} />
                 </span>
                 <span className="pocket-copy">
                   <strong>Nhắc việc qua email</strong>
@@ -73,42 +95,201 @@ export default function SettingsPage() {
               </Link>
               <Link className="pocket-row" to="/settings?tab=password">
                 <span className="pocket-symbol">
-                  <KeyRound size={20} />
+                  <KeyRound size={19} />
                 </span>
-                <strong>Đổi mật khẩu</strong>
+                <span className="pocket-copy">
+                  <strong>Đổi mật khẩu</strong>
+                  <small>Cập nhật mật khẩu đăng nhập</small>
+                </span>
                 <ChevronRight size={17} />
               </Link>
             </div>
           </section>
+          {user.role === "admin" && (
+            <Link className="btn" to="/admin">
+              Quản trị (Admin)
+            </Link>
+          )}
+          <div className="settings-logout-wrap">
+            <ErrorText error={signOut.error} />
+            <Button
+              className="logout settings-logout-btn"
+              onClick={() => signOut.mutate()}
+              disabled={signOut.isPending}
+            >
+              <LogOut size={17} aria-hidden="true" /> Đăng xuất
+            </Button>
+          </div>
+        </>
+      ) : (
+        <>
+          <ProfileScreen user={user} desktop />
+          <div className="desk-settings">
+            <ReminderSettings />
+            <Card className="password-settings">
+              <h2>Đổi mật khẩu</h2>
+              {user.role === "admin" ? (
+                <p>
+                  Tài khoản quản trị mặc định không thể tự thay đổi mật khẩu.
+                </p>
+              ) : (
+                <ChangePassword />
+              )}
+            </Card>
+          </div>
+          <Card className="desk-logout-card">
+            <ErrorText error={signOut.error} />
+            <div className="chips">
+              {user.role === "admin" && (
+                <Link to="/admin">Quản trị (Admin)</Link>
+              )}
+              <Button
+                className="logout"
+                onClick={() => signOut.mutate()}
+                disabled={signOut.isPending}
+              >
+                <LogOut size={16} aria-hidden="true" /> Đăng xuất
+              </Button>
+            </div>
+          </Card>
         </>
       )}
-      <Card className="account-settings">
-        <h2>{user.fullName}</h2>
-        <p>{user.email}</p>
-        <ErrorText error={signOut.error} />
-        <div className="chips">
-          <Button
-            className="logout"
-            onClick={() => signOut.mutate()}
-            disabled={signOut.isPending}
-          >
-            <LogOut size={16} aria-hidden="true" /> Đăng xuất
-          </Button>
-          {user.role === "admin" && <Link to="/admin">Quản trị (Admin)</Link>}
+    </div>
+  );
+}
+
+function ProfileScreen({ user, desktop = false }: { user: User; desktop?: boolean }) {
+  const profile = useQuery({
+    queryKey: ["auth", "me", user.id],
+    queryFn: () => apiClient.get<User>("/auth/me"),
+  });
+  const current = profile.data ?? user;
+  const cooldown = profile.data
+    ? nameCooldown(profile.data.nameChangedAt)
+    : null;
+  const [draft, setDraft] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+
+  const name = draft ?? current.fullName;
+  const trimmed = name.trim();
+  const changed = trimmed.length > 0 && trimmed !== current.fullName;
+  const canEdit = Boolean(profile.data) && !cooldown;
+
+  const save = useMutation({
+    mutationFn: () =>
+      apiClient.patch<User>("/auth/me", { fullName: trimmed }),
+    onSuccess: (updated) => {
+      updateCurrentUser(updated);
+      client.setQueryData(["auth", "me", user.id], updated);
+      setDraft(null);
+      setConfirming(false);
+      notify("Đã cập nhật tên hiển thị.");
+    },
+  });
+
+  return (
+    <>
+      <Card className={desktop ? "profile-card desk-profile" : "profile-card"}>
+        <div className="profile-header">
+          <span className="avatar profile-avatar-lg" aria-hidden="true">
+            {userInitial(current.fullName)}
+          </span>
+          <div className="profile-meta">
+            <strong>{current.fullName}</strong>
+            <small>{current.email}</small>
+          </div>
+        </div>
+        <div className="profile-fields">
+          <ErrorText error={profile.error} />
+          {profile.isLoading ? (
+            <small>Đang tải thông tin…</small>
+          ) : canEdit ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!changed || save.isPending) return;
+                setConfirming(true);
+              }}
+            >
+              <label>
+                Tên hiển thị
+                <input
+                  name="fullName"
+                  value={name}
+                  onChange={(e) => {
+                    save.reset();
+                    setDraft(e.target.value);
+                  }}
+                  maxLength={120}
+                  required
+                />
+              </label>
+              <label>
+                Email
+                <input type="email" value={current.email} disabled readOnly />
+              </label>
+              <ErrorText error={save.error} />
+              {changed && (
+                <Button
+                  type="submit"
+                  className="primary"
+                  disabled={save.isPending}
+                >
+                  Lưu thay đổi
+                </Button>
+              )}
+            </form>
+          ) : (
+            <div className="profile-readonly">
+              <div className="profile-field">
+                <small>Tên hiển thị</small>
+                <strong>{current.fullName}</strong>
+                {cooldown && (
+                  <small className="muted">
+                    Bạn có thể đổi lại sau {cooldown.daysLeft} ngày (
+                    {cooldown.nextDate}).
+                  </small>
+                )}
+              </div>
+              <div className="profile-field">
+                <small>Email</small>
+                <strong>{current.email}</strong>
+              </div>
+            </div>
+          )}
         </div>
       </Card>
-      {!mobile && (
-        <div className="desk-settings">
-          <ReminderSettings />
-          <Card className="password-settings">
-            <h2>Đổi mật khẩu</h2>
-            {user.role === "admin" ? (
-              <p>Tài khoản quản trị mặc định không thể tự thay đổi mật khẩu.</p>
-            ) : (
-              <ChangePassword />
-            )}
-          </Card>
-        </div>
+      {confirming && (
+        <AdaptiveDialog
+          title="Xác nhận đổi tên"
+          onClose={() => {
+            if (!save.isPending) setConfirming(false);
+          }}
+        >
+          <p>
+            Bạn có chắc muốn đổi tên hiển thị thành{" "}
+            <strong>“{trimmed}”</strong>? Sau khi lưu, bạn sẽ phải chờ{" "}
+            <strong>30 ngày</strong> nữa mới có thể đổi lại.
+          </p>
+          <ErrorText error={save.error} />
+          <div className="chips">
+            <Button
+              type="button"
+              disabled={save.isPending}
+              onClick={() => setConfirming(false)}
+            >
+              Hủy
+            </Button>
+            <Button
+              type="button"
+              className="primary"
+              disabled={save.isPending}
+              onClick={() => save.mutate()}
+            >
+              {save.isPending ? "Đang lưu…" : "Xác nhận lưu"}
+            </Button>
+          </div>
+        </AdaptiveDialog>
       )}
     </>
   );

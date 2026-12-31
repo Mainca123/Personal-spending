@@ -145,6 +145,162 @@
   :is(.desktop, .tablet) .app-footer {
     padding: 14px var(--inset);
   }
+  .desk-hub {
+    display: grid;
+    gap: 22px;
+    max-width: 720px;
+  }
+  :is(.desktop, .tablet) .content h2.hub-label {
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--quiet);
+    margin: 0 0 10px 4px;
+  }
+  .desk-hub .hub-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+  .desk-hub .hub-tile {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 16px 18px;
+    border-radius: 16px;
+    background: white;
+    border: 1px solid var(--edge);
+    color: inherit;
+    min-width: 0;
+  }
+  .desk-hub .hub-tile:hover {
+    background: #f6faf7;
+  }
+  .desk-hub .hub-tile.warn {
+    border-color: #f3c8b2;
+    background: #fffaf7;
+  }
+  .desk-hub .hub-tile.warn .hub-tile-value {
+    color: #b43c1e;
+  }
+  .desk-hub .hub-tile-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 6px;
+  }
+  .desk-hub .hub-tile-top > svg {
+    color: var(--quiet);
+  }
+  .desk-hub .hub-tile strong {
+    font-size: 0.88rem;
+    font-weight: 600;
+    color: var(--quiet);
+  }
+  .desk-hub .hub-tile-value {
+    font-size: 1.35rem;
+    font-weight: 720;
+    color: var(--ink);
+  }
+  .desk-hub .pocket-list {
+    border: 1px solid var(--edge);
+    border-radius: 16px;
+    background: white;
+    padding: 0 18px;
+  }
+  .desk-profile {
+    display: grid;
+    gap: 18px;
+  }
+  .desk-profile .profile-header {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--edge);
+  }
+  .desk-profile .profile-avatar-lg {
+    width: 56px;
+    height: 56px;
+    font-size: 1.4rem;
+    flex-shrink: 0;
+  }
+  .desk-profile .profile-meta strong {
+    display: block;
+    font-size: 1.15rem;
+  }
+  .desk-profile form {
+    max-width: 30rem;
+  }
+  .desk-profile .profile-readonly {
+    display: grid;
+    gap: 12px;
+    max-width: 30rem;
+  }
+  .desk-profile .profile-field {
+    display: grid;
+    gap: 3px;
+    padding: 12px 14px;
+    border-radius: 10px;
+    background: #f4f7f5;
+  }
+  .desk-logout-card {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 12px;
+  }
+  .desk-hub .pocket-row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
+    padding: 15px 0;
+    color: inherit;
+    text-align: left;
+  }
+  .desk-hub .pocket-row + .pocket-row {
+    border-top: 1px solid var(--edge);
+  }
+  .desk-hub .pocket-row:hover {
+    background: #f6faf7;
+  }
+  .desk-hub .pocket-row > svg:last-child {
+    color: var(--quiet);
+    margin-left: auto;
+  }
+  .desk-hub .pocket-copy {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    gap: 2px;
+  }
+  .desk-hub .pocket-status {
+    color: #934210;
+  }
+  .desk-hub .pocket-symbol {
+    display: grid;
+    place-items: center;
+    flex: none;
+    border-radius: 12px;
+    width: 40px;
+    height: 40px;
+    background: #e1f3e9;
+    color: #196c58;
+  }
+  .desk-hub [data-tone="utensils"] {
+    background: #fff0d8;
+    color: #b06816;
+  }
+  .desk-hub [data-tone="book"] {
+    background: #efecfe;
+    color: #705bbc;
+  }
+  .desk-hub [data-tone="car"] {
+    background: #e6f1fe;
+    color: #3165a0;
+  }
   .desk-overview,
   .desk-reports,
   .desk-budgets,

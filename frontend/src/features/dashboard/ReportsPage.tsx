@@ -1,17 +1,46 @@
 import { ChevronRight } from "lucide-react";
 import { Link } from "react-router-dom";
-import { DailyChart } from "../../components/FinanceCharts";
+import FinanceCharts, { DailyChart } from "../../components/FinanceCharts";
+import { MonthPicker } from "../../components/MobileFinance";
 import { Card, Empty, ErrorText } from "../../components/ui";
+import { useDeviceType } from "../../hooks/useDeviceType";
 import { useData, usePeriod } from "../../lib/data";
 import { money } from "../../lib/format";
 import type { Overview } from "../../lib/types";
 
 export default function ReportsPage() {
+  const { mobile } = useDeviceType();
   const month = usePeriod((s) => s.month);
   const { data, error } = useData<Overview>("/stats/overview?month=" + month);
   if (error) return <ErrorText error={error} />;
   if (!data) return <Empty>Đang tải báo cáo…</Empty>;
   const change = data.spentChangePercent;
+  const changeLabel =
+    change == null ? "—" : (change > 0 ? "+" : "") + change + "%";
+  if (mobile) {
+    return (
+      <>
+        <div className="pocket-heading">
+          <MonthPicker />
+        </div>
+        <Card>
+          <div className="pocket-sums">
+            <span>
+              <small>Tổng chi tháng</small>
+              <strong>{money(data.totalSpent)}</strong>
+            </span>
+            <span>
+              <small>So với tháng trước</small>
+              <strong>{changeLabel}</strong>
+            </span>
+          </div>
+        </Card>
+        <Card>
+          <FinanceCharts stats={data} />
+        </Card>
+      </>
+    );
+  }
   return (
     <>
       <dl className="desk-totals card">
@@ -25,9 +54,7 @@ export default function ReportsPage() {
         </div>
         <div>
           <dt>So với tháng trước</dt>
-          <dd>
-            {change == null ? "—" : (change > 0 ? "+" : "") + change + "%"}
-          </dd>
+          <dd>{changeLabel}</dd>
         </div>
       </dl>
       <div className="desk-reports">

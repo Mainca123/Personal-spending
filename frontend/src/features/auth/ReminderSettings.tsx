@@ -37,9 +37,13 @@ function ScheduleForm({ settings: s }: { settings: Schedule }) {
   const [time, setTime] = useState(s.time);
   const [frequency, setFrequency] = useState(s.frequency);
   const [code, setCode] = useState("");
+  const [codeSent, setCodeSent] = useState(false);
   const send = useMutation({
     mutationFn: () => apiClient.post("/reminders/code", {}),
-    onSuccess: () => notify("Đã gửi mã đến email tài khoản."),
+    onSuccess: () => {
+      setCodeSent(true);
+      notify("Đã gửi mã xác nhận đến email tài khoản.");
+    },
   });
   const save = useWrite(
     () =>
@@ -47,22 +51,27 @@ function ScheduleForm({ settings: s }: { settings: Schedule }) {
         enabled,
         time,
         frequency,
-        ...(enabled && !s.verified ? { code } : {}),
+        ...(enabled && !s.verified ? { code: code.trim() } : {}),
       }),
     () => {
       setCode("");
+      setCodeSent(false);
       notify("Đã lưu lịch nhắc.");
     },
     ["reminders"],
   );
+  const needsVerification = enabled && !s.verified;
+  const showDirectSave =
+    !needsVerification && (s.verified || s.enabled !== enabled);
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault();
+        if (needsVerification && (!s.mailAvailable || !codeSent)) return;
         save.mutate();
       }}
     >
-      <fieldset disabled={save.isPending}>
+      <fieldset disabled={save.isPending || send.isPending}>
         <label className="check">
           <input
             type="checkbox"
@@ -76,9 +85,6 @@ function ScheduleForm({ settings: s }: { settings: Schedule }) {
           trong ngày hoặc nhật ký chưa đủ hai mục. Qua 0 giờ, mục tiêu chưa chấm
           sẽ bị khóa và tính 0%.
         </p>
-        {!s.mailAvailable && (
-          <small>Máy chủ chưa cấu hình gửi thư qua Resend.</small>
-        )}
         {enabled && (
           <>
             <div className="field-group">
@@ -117,39 +123,93 @@ function ScheduleForm({ settings: s }: { settings: Schedule }) {
                 mục tiêu. Gợi ý mới qua email dùng 1 trong 5 lượt AI mỗi ngày.
               </small>
             )}
-            {!s.verified && (
-              <>
-                <Button
-                  onClick={() => send.mutate()}
-                  disabled={send.isPending || !s.mailAvailable}
-                >
-                  {send.isSuccess ? "Gửi lại mã" : "Gửi mã xác nhận email"}
-                </Button>
-                <ErrorText error={send.error} />
-                <label>
-                  Mã xác nhận có hiệu lực 10 phút
-                  <input
-                    autoComplete="one-time-code"
-                    inputMode="numeric"
-                    pattern="[0-9]{6}"
-                    maxLength={6}
-                    value={code}
-                    onChange={(e) => setCode(e.target.value)}
-                    required
-                  />
-                </label>
-              </>
+            {s.verified && (
+              <p className="notice safe" role="status">
+                Email đã xác nhận.
+              </p>
+            )}
+            {needsVerification && (
+              <div className="coach-proposal">
+                {!codeSent ? (
+                  <>
+                    <strong>Xác nhận email để bật lịch nhắc</strong>
+                    {s.mailAvailable ? (
+                      <small>
+                        Gửi mã 6 chữ số tới email tài khoản. Sau khi nhập mã,
+                        lịch nhắc sẽ được lưu và kích hoạt.
+                      </small>
+                    ) : (
+                      <p className="notice warning" role="status">
+                        Máy chủ chưa cấu hình gửi thư (Resend) nên chưa thể gửi
+                        mã xác nhận.
+                      </p>
+                    )}
+                    <Button
+                      className="primary"
+                      type="button"
+                      onClick={() => send.mutate()}
+                      disabled={send.isPending || !s.mailAvailable}
+                    >
+                      {send.isPending
+                        ? "Đang gửi mã…"
+                        : "Gửi mã xác nhận email"}
+                    </Button>
+                    <ErrorText error={send.error} />
+                  </>
+                ) : (
+                  <>
+                    <strong>Nhập mã xác nhận đã gửi</strong>
+                    <small>
+                      Mã 6 chữ số có hiệu lực trong 10 phút. Kiểm tra hộp thư
+                      (kể cả mục Spam).
+                    </small>
+                    <label>
+                      Mã xác nhận (6 chữ số)
+                      <input
+                        autoComplete="one-time-code"
+                        inputMode="numeric"
+                        pattern="[0-9]{6}"
+                        maxLength={6}
+                        placeholder="000000"
+                        value={code}
+                        onChange={(e) =>
+                          setCode(e.target.value.replace(/\D/g, "").slice(0, 6))
+                        }
+                        required
+                      />
+                    </label>
+                    <ErrorText error={save.error} />
+                    <Button
+                      className="primary"
+                      type="submit"
+                      disabled={code.length !== 6 || save.isPending}
+                    >
+                      {save.isPending
+                        ? "Đang xác nhận…"
+                        : "Xác nhận & lưu lịch nhắc"}
+                    </Button>
+                    <Button
+                      type="button"
+                      onClick={() => send.mutate()}
+                      disabled={send.isPending}
+                    >
+                      {send.isPending ? "Đang gửi lại…" : "Gửi lại mã"}
+                    </Button>
+                    <ErrorText error={send.error} />
+                  </>
+                )}
+              </div>
             )}
           </>
         )}
-        <ErrorText error={save.error} />
-        <Button
-          className="primary"
-          type="submit"
-          disabled={enabled && !s.mailAvailable}
-        >
-          Lưu lịch nhắc
-        </Button>
+        {showDirectSave && (
+          <>
+            <ErrorText error={save.error} />
+            <Button className="primary" type="submit" disabled={save.isPending}>
+              {save.isPending ? "Đang lưu…" : "Lưu lịch nhắc"}
+            </Button>
+          </>
+        )}
       </fieldset>
     </form>
   );

@@ -1,6 +1,6 @@
 import { AlertTriangle, ChevronRight, Target } from "lucide-react";
 import { Link } from "react-router-dom";
-import { AdviceLink, MobileTransactions } from "../../components/MobileFinance";
+import { MobileTransactions } from "../../components/MobileFinance";
 import { ErrorText, Empty } from "../../components/ui";
 import { useData, useGoalSummary, usePeriod } from "../../lib/data";
 import { dateKey, money } from "../../lib/format";
@@ -135,8 +135,7 @@ export default function MobileDashboard() {
   const cats = useData<Category[]>("/categories");
   const goals = useGoalSummary(month);
   const day = goals.data?.daily;
-  const data = stats.data,
-    overall = data?.overallBudget;
+  const data = stats.data;
   const rows = recent.data ?? [];
   const today =
     rows.length > 0 &&
@@ -147,13 +146,6 @@ export default function MobileDashboard() {
         error={stats.error || recent.error || goals.error || cats.error}
       />
       <BudgetHero month={month} data={data} />
-      {data && (
-        <AdviceLink
-          budgets={
-            overall ? [overall, ...data.categoryBudgets] : data.categoryBudgets
-          }
-        />
-      )}
       <section>
         <div className="pocket-heading">
           <h2>{today ? "Hôm nay" : "Chi gần đây"}</h2>

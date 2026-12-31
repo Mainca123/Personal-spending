@@ -106,6 +106,24 @@
     color: #122f2b;
     gap: 6px;
   }
+  .pocket-add-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-height: 40px;
+    padding: 0 14px;
+    border-radius: 999px;
+    background: #075844;
+    color: white;
+    font-size: 13px;
+    font-weight: 650;
+    white-space: nowrap;
+    box-shadow: 0 2px 6px #07584426;
+  }
+  .pocket-add-btn:active {
+    opacity: 0.85;
+  }
   .pocket-back {
     display: grid;
     place-items: center;
@@ -139,7 +157,7 @@
   .bottom {
     background: white;
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     border-top: 1px solid var(--edge);
     padding: 7px 0 calc(10px + env(safe-area-inset-bottom));
   }
@@ -255,6 +273,142 @@
   }
   .pocket-list {
     padding: 0 14px;
+  }
+  .hub-page {
+    display: grid;
+    gap: 18px;
+  }
+  .mobile .content h2.hub-label {
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--quiet);
+    margin: 0 0 8px 4px;
+  }
+  .hub-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .hub-tile {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 13px 13px 14px;
+    border-radius: 18px;
+    background: white;
+    border: 1px solid #e7efeb;
+    box-shadow: 0 1px 3px #19372c0a;
+    color: inherit;
+    min-width: 0;
+  }
+  .hub-tile.warn {
+    border-color: #f3c8b2;
+    background: #fffaf7;
+  }
+  .hub-tile.warn .hub-tile-value {
+    color: #b43c1e;
+  }
+  .hub-tile:active {
+    opacity: 0.82;
+  }
+  .hub-tile-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 6px;
+  }
+  .hub-tile-top > svg {
+    color: var(--quiet);
+  }
+  .hub-tile strong {
+    font-size: 13.5px;
+    font-weight: 620;
+    color: var(--quiet);
+  }
+  .hub-tile-value {
+    font-size: 18px;
+    font-weight: 740;
+    letter-spacing: -0.5px;
+    color: #122f2b;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+  .hub-tile small {
+    font-size: 11.5px;
+    color: var(--quiet);
+    margin-top: 1px;
+  }
+  .hub-list {
+    border: 1px solid #e7efeb;
+    border-radius: 18px;
+    padding: 0 14px;
+  }
+  .hub-list .pocket-row {
+    min-height: 60px;
+    padding: 11px 0;
+  }
+  .hub-list .pocket-symbol {
+    width: 38px;
+    height: 38px;
+    border-radius: 12px;
+  }
+  .profile-avatar-sm {
+    width: 40px;
+    height: 40px;
+    font-size: 16px;
+    flex-shrink: 0;
+  }
+  .profile-avatar-lg {
+    width: 68px;
+    height: 68px;
+    font-size: 26px;
+    flex-shrink: 0;
+  }
+  .profile-card {
+    display: grid;
+    gap: 18px;
+  }
+  .profile-header {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 10px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--edge);
+  }
+  .profile-meta {
+    display: grid;
+    gap: 2px;
+  }
+  .profile-meta strong {
+    font-size: 17px;
+  }
+  .profile-fields,
+  .profile-readonly {
+    display: grid;
+    gap: 14px;
+  }
+  .profile-field {
+    display: grid;
+    gap: 3px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: #f4f7f5;
+  }
+  .profile-field strong {
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .settings-logout-wrap {
+    display: grid;
+    gap: 10px;
+    margin-top: 8px;
+  }
+  .settings-logout-btn {
+    width: 100%;
   }
   .pocket-group h2 {
     margin: 6px 0 10px;
@@ -402,8 +556,26 @@
     font-size: 14px;
     margin-left: 4px;
   }
+  .pocket-ledger .pocket-group {
+    position: relative;
+    padding-left: 11px;
+  }
+  .pocket-ledger .pocket-group::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 6px;
+    bottom: 4px;
+    width: 3px;
+    border-radius: 999px;
+    background: linear-gradient(180deg, #74b9ed 0%, #c0e0f7 100%);
+  }
+  .pocket-ledger .pocket-group[data-today="true"]::before {
+    width: 3.5px;
+    background: linear-gradient(180deg, #1a73b8 0%, #4da3e3 100%);
+  }
   .pocket-ledger .pocket-group + .pocket-group {
-    margin-top: 18px;
+    margin-top: 20px;
   }
   .pocket-group .pocket-copy > strong {
     overflow: hidden;

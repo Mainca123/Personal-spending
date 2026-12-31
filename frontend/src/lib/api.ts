@@ -162,6 +162,11 @@ export async function authenticateWithGoogle(credential: string) {
   const session = await apiClient.post<Session>("/auth/google", { credential });
   setSession(session);
 }
+export function updateCurrentUser(user: User) {
+  const current = useAuth.getState().session;
+  if (!current || current.user.id !== user.id) return;
+  setSession({ ...current, user });
+}
 export async function logout() {
   // Let cookie rotation finish before revoking the active refresh token.
   if (refreshing) await refreshing.catch(() => undefined);

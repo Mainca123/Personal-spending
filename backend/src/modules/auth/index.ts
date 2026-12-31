@@ -228,6 +228,55 @@ export function authRoutes(app: FastifyInstance, verifyGoogleIdToken = createGoo
       message: "Yêu cầu cấp lại mật khẩu đã được gửi tới quản trị viên.",
     });
   });
+  const nameChangeCooldownMs = 30 * 86400_000;
+  app.patch(
+    "/auth/me",
+    { config: { personal: true } },
+    async (req) => {
+      const userId = uid(req);
+      const { fullName } = z
+        .strictObject({ fullName: label(120) })
+        .parse(req.body);
+      const updated = await db.transaction(async (tx) => {
+        const [current] = await tx
+          .select(publicUser)
+          .from(users)
+          .where(eq(users.id, userId))
+          .for("update");
+        if (!current) throw invalid();
+        if (current.fullName === fullName) return current;
+        if (current.nameChangedAt) {
+          const nextAllowedAt =
+            current.nameChangedAt.getTime() + nameChangeCooldownMs;
+          const remainingMs = nextAllowedAt - Date.now();
+          if (remainingMs > 0) {
+            const daysLeft = Math.ceil(remainingMs / 86400_000);
+            const nextDate = new Intl.DateTimeFormat("vi-VN", {
+              timeZone: env.APP_TIMEZONE,
+              day: "2-digit",
+              month: "2-digit",
+              year: "numeric",
+            }).format(new Date(nextAllowedAt));
+            throw new ApiError(
+              429,
+              "NAME_CHANGE_COOLDOWN",
+              `Bạn chỉ có thể đổi tên hiển thị 30 ngày một lần. Vui lòng thử lại sau ${daysLeft} ngày (${nextDate}).`,
+            );
+          }
+        }
+        const now = new Date();
+        const [row] = await tx
+          .update(users)
+          .set({ fullName, nameChangedAt: now, updatedAt: now })
+          .where(eq(users.id, userId))
+          .returning(publicUser);
+        return row;
+      });
+      if (!updated) throw invalid();
+      invalidateUser(userId);
+      return ok(updated);
+    },
+  );
   app.post(
     "/auth/change-password",
     { config: { personal: true } },

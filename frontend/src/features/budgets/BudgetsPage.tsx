@@ -1,11 +1,9 @@
-import { lazy, Suspense, useState } from "react";
+import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { ChevronRight, ChartNoAxesCombined } from "lucide-react";
+import { ChevronRight, Plus } from "lucide-react";
 import { CategoryMark } from "../../components/CategoryMark";
-import { MonthPicker, AdviceLink } from "../../components/MobileFinance";
+import { MonthPicker } from "../../components/MobileFinance";
 import { money } from "../../lib/format";
-import type { Overview } from "../../lib/types";
-const Charts = lazy(() => import("../../components/FinanceCharts"));
 import { IconPicker } from "../../components/ui/IconPicker";
 import { CategorySelect } from "../../components/ui/CategorySelect";
 import {
@@ -35,7 +33,13 @@ export function CategoryIcon({ category: c }: { category: Category }) {
   return <CategoryMark category={c} />;
 }
 type Editor =
-  | { kind: "budget"; item?: Budget; proposal?: Proposal }
+  | {
+      kind: "budget";
+      item?: Budget;
+      proposal?: Proposal;
+      categoryOnly?: boolean;
+      overallOnly?: boolean;
+    }
   | { kind: "category"; item?: Category };
 export default function BudgetsPage() {
   const month = usePeriod((s) => s.month),
@@ -64,7 +68,7 @@ export default function BudgetsPage() {
             : "Ngân sách tháng"
           : "Ngân sách & danh mục"}
       </h1>
-      {!advice && (
+      {!mobile && (
         <div className="chips">
           <Button
             className={showBudgets ? "primary" : ""}
@@ -93,7 +97,11 @@ export default function BudgetsPage() {
                       className="pocket-link"
                       disabled={!budgets.data}
                       onClick={() =>
-                        setEdit({ kind: "budget", item: overall ?? undefined })
+                        setEdit({
+                          kind: "budget",
+                          item: overall ?? undefined,
+                          overallOnly: true,
+                        })
                       }
                     >
                       {overall ? "Sửa tổng" : "Đặt hạn mức"}
@@ -109,16 +117,18 @@ export default function BudgetsPage() {
                     <BudgetReminder month={month} budgets={list} />
                   )}
                 </Card>
-                <AdviceLink budgets={list} />
                 <div>
                   <div className="pocket-heading">
                     <h2>Theo danh mục</h2>
                     <button
                       type="button"
-                      className="pocket-link"
-                      onClick={() => setEdit({ kind: "budget" })}
+                      className="pocket-add-btn"
+                      onClick={() =>
+                        setEdit({ kind: "budget", categoryOnly: true })
+                      }
                     >
-                      + Ngân sách
+                      <Plus size={16} aria-hidden="true" />
+                      Thêm ngân sách
                     </button>
                   </div>
                   <div className="pocket-list">
@@ -165,17 +175,19 @@ export default function BudgetsPage() {
                     )}
                   </div>
                 </div>
-                <MobileReports month={month} />
               </>
             )}
             {mobile && <ErrorText error={budgets.error || cats.error} />}
-            {advice && <MonthPicker />}
             {!mobile && (
               <Card>
                 <div className="heading">
                   <h2>Ngân sách tháng</h2>
-                  <Button onClick={() => setEdit({ kind: "budget" })}>
-                    + Ngân sách
+                  <Button
+                    className="primary"
+                    onClick={() => setEdit({ kind: "budget" })}
+                  >
+                    <Plus size={16} aria-hidden="true" />
+                    Thêm ngân sách
                   </Button>
                 </div>
                 <ErrorText error={budgets.error || cats.error} />
@@ -248,37 +260,6 @@ export default function BudgetsPage() {
     </>
   );
 }
-function MobileReports({ month }: { month: string }) {
-  const [open, setOpen] = useState(false);
-  const stats = useData<Overview>("/stats/overview?month=" + month);
-  return (
-    <Card>
-      <button
-        className="pocket-row"
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
-        <ChartNoAxesCombined size={22} />
-        <span className="pocket-copy">
-          <strong>Biểu đồ chi tiêu</strong>
-          <small>
-            {stats.data?.spentChangePercent != null
-              ? stats.data.spentChangePercent + "% so với tháng trước"
-              : "Theo ngày và danh mục"}
-          </small>
-        </span>
-        <ChevronRight size={17} />
-      </button>
-      <ErrorText error={stats.error} />
-      {open && stats.data && (
-        <Suspense fallback="Đang tải…">
-          <Charts stats={stats.data} />
-        </Suspense>
-      )}
-    </Card>
-  );
-}
 function EditorForm({
   edit,
   month,
@@ -300,6 +281,8 @@ function EditorForm({
       ? ["categories", "budgets", "stats"]
       : ["budgets", "stats"];
   const proposal = edit.kind === "budget" ? edit.proposal : undefined;
+  const categoryOnly = edit.kind === "budget" && Boolean(edit.categoryOnly);
+  const overallOnly = edit.kind === "budget" && Boolean(edit.overallOnly);
   const [limit, setLimit] = useState(
     String(proposal?.amountLimit ?? budget?.amountLimit ?? ""),
   );
@@ -307,13 +290,16 @@ function EditorForm({
     budget?.budgetType ?? "max",
   );
   const [budgetCategoryId, setBudgetCategoryId] = useState(
-    budget?.categoryId ?? proposal?.categoryId ?? "",
+    overallOnly ? "" : (budget?.categoryId ?? proposal?.categoryId ?? ""),
   );
   const [icon, setIcon] = useState(category?.icon || "tag");
   const [color, setColor] = useState(category?.color || "#228675");
   const save = useWrite(
     (data: FormData) => {
       const values = Object.fromEntries(data);
+      if (edit.kind === "budget" && categoryOnly && !budget && !budgetCategoryId) {
+        return Promise.reject(new Error("Vui lòng chọn danh mục chi tiêu."));
+      }
       const body =
         edit.kind === "category"
           ? values
@@ -323,7 +309,10 @@ function EditorForm({
               autoRenew: Boolean(values.autoRenew),
               warnThreshold:
                 budgetType === "min" ? 100 : Number(values.warnThreshold),
-              ...(!budget && { month, categoryId: values.categoryId || null }),
+              ...(!budget && {
+                month,
+                categoryId: overallOnly ? null : budgetCategoryId || null,
+              }),
             };
       return edit.item
         ? apiClient.patch<Category | Budget>(path + "/" + edit.item.id, body)
@@ -382,8 +371,14 @@ function EditorForm({
   return (
     <AdaptiveDialog
       title={
-        (edit.item ? "Sửa " : "Thêm ") +
-        (edit.kind === "budget" ? "ngân sách" : "danh mục")
+        overallOnly
+          ? budget
+            ? "Sửa hạn mức tháng"
+            : "Đặt hạn mức tháng"
+          : categoryOnly && !budget
+            ? "Thêm ngân sách danh mục"
+            : (edit.item ? "Sửa " : "Thêm ") +
+              (edit.kind === "budget" ? "ngân sách" : "danh mục")
       }
       onClose={() => {
         if (!busy) close();
@@ -404,8 +399,9 @@ function EditorForm({
                 categories={categories}
                 value={budgetCategoryId}
                 onChange={setBudgetCategoryId}
-                emptyLabel="Chung cả tháng"
-                disabled={!!budget}
+                emptyLabel={categoryOnly ? undefined : "Chung cả tháng"}
+                placeholder="Chọn danh mục"
+                disabled={!!budget || overallOnly}
                 ariaLabel="Phạm vi ngân sách"
               />
             </div>

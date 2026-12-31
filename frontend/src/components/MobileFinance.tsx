@@ -120,7 +120,11 @@ export function MobileTransactions({
   return (
     <>
       {Array.from(groups, ([day, items]) => (
-        <section key={day} className="pocket-group">
+        <section
+          key={day}
+          className="pocket-group"
+          data-today={day === dateKey() ? "true" : undefined}
+        >
           {!compact && (
             <h2>
               <DayHeading day={day} total={dailyTotals?.[day]} />

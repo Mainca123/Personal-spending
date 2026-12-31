@@ -115,11 +115,19 @@ export function DesktopSidebar() {
 }
 
 const mobileTabs = [
-  { to: "/", label: "Tổng quan", icon: House },
-  { to: "/expenses", label: "Sổ chi", icon: ReceiptText },
-  { to: "/budgets", label: "Ngân sách", icon: Wallet },
-  { to: "/goals", label: "Mục tiêu", icon: Target },
-  { to: "/reflections", label: "Nhật ký", icon: BookOpen },
+  { to: "/", label: "Tổng quan", icon: House, matches: ["/"] },
+  {
+    to: "/spending",
+    label: "Chi tiêu",
+    icon: Wallet,
+    matches: ["/spending", "/expenses", "/budgets", "/reports", "/banks", "/qr"],
+  },
+  {
+    to: "/plan",
+    label: "Kế hoạch",
+    icon: Target,
+    matches: ["/plan", "/goals", "/reflections"],
+  },
 ];
 
 function MobileHeader() {
@@ -127,15 +135,45 @@ function MobileHeader() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const tab = mobileTabs.find((t) => t.to === pathname);
-  const detail = pathname === "/budgets" && params.get("tab") === "advice";
+  const budgetTab = pathname === "/budgets" ? params.get("tab") : null;
+  const settingsTab = pathname === "/settings" ? params.get("tab") : null;
+  const detail =
+    budgetTab === "advice" ||
+    budgetTab === "categories" ||
+    settingsTab === "mail" ||
+    settingsTab === "password" ||
+    settingsTab === "profile";
   const back = !tab || detail;
-  const title = detail
-    ? "Gợi ý chi tiêu"
-    : pathname === "/settings" && params.get("tab") === "mail"
-      ? "Lịch nhắc"
-      : pathname === "/qr"
-        ? "Quét VietQR"
-        : tab?.label || items.find((i) => i.to === pathname)?.title;
+  const fallback =
+    budgetTab === "advice" ||
+    budgetTab === "categories" ||
+    pathname === "/expenses" ||
+    pathname === "/budgets" ||
+    pathname === "/reports" ||
+    pathname === "/banks" ||
+    pathname === "/qr"
+      ? "/spending"
+      : pathname === "/goals" || pathname === "/reflections"
+        ? "/plan"
+        : settingsTab
+          ? "/settings"
+          : "/";
+  const title =
+    budgetTab === "advice"
+      ? "Gợi ý chi tiêu"
+      : budgetTab === "categories"
+        ? "Danh mục chi tiêu"
+        : settingsTab === "profile"
+          ? "Thông tin cá nhân"
+          : settingsTab === "mail"
+            ? "Lịch nhắc"
+            : settingsTab === "password"
+              ? "Đổi mật khẩu"
+              : pathname === "/reports"
+                ? "Biểu đồ chi tiêu"
+                : pathname === "/qr"
+                  ? "Quét VietQR"
+                  : tab?.label || items.find((i) => i.to === pathname)?.title;
   return (
     <header className="pocket-header">
       {back && (
@@ -146,15 +184,7 @@ function MobileHeader() {
           onClick={() =>
             key !== "default"
               ? navigate(-1)
-              : navigate(
-                  detail
-                    ? "/budgets"
-                    : pathname === "/banks" ||
-                        (pathname === "/settings" && params.has("tab"))
-                      ? "/settings"
-                      : "/",
-                  { replace: true },
-                )
+              : navigate(fallback, { replace: true })
           }
         >
           <ChevronLeft size={22} />
@@ -180,6 +210,7 @@ function MobileHeader() {
 
 function MobileBottomNav({ add, quick }: { add: () => void; quick: boolean }) {
   const { showScanner } = useDeviceType();
+  const { pathname } = useLocation();
   return (
     <div className="pocket-dock">
       {quick && (
@@ -197,14 +228,22 @@ function MobileBottomNav({ add, quick }: { add: () => void; quick: boolean }) {
         </div>
       )}
       <nav className="bottom" aria-label="Điều hướng chính">
-        {mobileTabs.map(({ to, label, icon: Icon }) => (
-          <NavLink key={to} to={to} end>
-            <span>
-              <Icon size={21} />
-            </span>
-            {label}
-          </NavLink>
-        ))}
+        {mobileTabs.map(({ to, label, icon: Icon, matches }) => {
+          const active = matches.includes(pathname);
+          return (
+            <Link
+              key={to}
+              to={to}
+              className={active ? "active" : undefined}
+              aria-current={active ? "page" : undefined}
+            >
+              <span>
+                <Icon size={21} />
+              </span>
+              {label}
+            </Link>
+          );
+        })}
       </nav>
     </div>
   );
@@ -250,17 +289,23 @@ export default function AppShell() {
     user = useAuth((s) => s.session!.user),
     { pathname, search } = useLocation();
   const archived = periodLocked(usePeriod((s) => s.month));
-  const quick = !archived && (pathname === "/" || pathname === "/expenses");
+  const quick =
+    !archived &&
+    (pathname === "/" || pathname === "/expenses" || pathname === "/spending");
   const hasActions =
     quick || pathname === "/goals" || pathname === "/reflections";
   useEffect(() => {
     if (mobile) window.scrollTo(0, 0);
   }, [mobile, pathname, search]);
-  const finance = financeItems.some((item) => item.to === pathname);
+  const finance =
+    financeItems.some((item) => item.to === pathname) ||
+    pathname === "/spending";
   const currentTitle =
+    mobileTabs.find((t) => t.to === pathname)?.label ||
     items.find((i) =>
       i.to === "/" ? pathname === "/" : pathname.startsWith(i.to),
-    )?.title || env.appName;
+    )?.title ||
+    env.appName;
 
   return (
     <div className={mobile ? "mobile" : desktop ? "desktop" : "tablet"}>

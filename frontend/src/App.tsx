@@ -18,6 +18,8 @@ const Goals = lazy(() => import("./features/goals/GoalsPage"));
 const Reflections = lazy(
   () => import("./features/reflections/ReflectionsPage"),
 );
+const SpendingHub = lazy(() => import("./features/hubs/SpendingHubPage"));
+const PlanHub = lazy(() => import("./features/hubs/PlanHubPage"));
 function ProtectedRoute() {
   const { mobile, showScanner } = useDeviceType();
   const session = useAuth((s) => s.session);
@@ -40,6 +42,8 @@ function ProtectedRoute() {
     <Routes>
       <Route element={<AppShell key={session.user.id} />}>
         <Route index element={<Dashboard />} />
+        <Route path="spending" element={<SpendingHub />} />
+        <Route path="plan" element={<PlanHub />} />
         <Route path="expenses" element={<Expenses />} />
         <Route path="banks" element={<Banks />} />
         <Route path="budgets" element={<Budgets />} />
@@ -49,10 +53,7 @@ function ProtectedRoute() {
             showScanner ? <Scanner /> : <Navigate to="/expenses" replace />
           }
         />
-        <Route
-          path="reports"
-          element={mobile ? <Navigate to="/budgets" replace /> : <Reports />}
-        />
+        <Route path="reports" element={<Reports />} />
         <Route path="goals" element={<Goals />} />
         <Route path="reflections" element={<Reflections />} />
         <Route path="settings" element={<SettingsPage />} />

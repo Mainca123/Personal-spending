@@ -2,6 +2,7 @@ export interface User {
   id: string;
   email: string;
   fullName: string;
+  nameChangedAt?: string | null;
   role: "user" | "admin";
 }
 export interface Category {
