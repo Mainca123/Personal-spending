@@ -31,6 +31,9 @@ export const users = pgTable(
     passwordHash: text("password_hash").notNull(),
     fullName: varchar("full_name", { length: 120 }).notNull(),
     nameChangedAt: timestamp("name_changed_at", { withTimezone: true }),
+    googleSub: varchar("google_sub", { length: 128 }),
+    handle: varchar("handle", { length: 64 }),
+    avatarUrl: text("avatar_url"),
     role: varchar("role", { length: 20, enum: ["user", "admin"] })
       .notNull()
       .default("user"),
@@ -56,6 +59,8 @@ export const publicUser = {
   email: users.email,
   fullName: users.fullName,
   nameChangedAt: users.nameChangedAt,
+  handle: users.handle,
+  avatarUrl: users.avatarUrl,
   timezone: users.timezone,
   role: users.role,
 };

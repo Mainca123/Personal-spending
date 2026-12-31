@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { BellRing, ChevronRight, KeyRound, LogOut } from "lucide-react";
+import { BellRing, ChevronRight, Copy, KeyRound, LogOut } from "lucide-react";
+import { Avatar } from "../../components/Avatar";
 import { useDeviceType } from "../../hooks/useDeviceType";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
@@ -39,10 +40,6 @@ function nameCooldown(nameChangedAt?: string | null) {
   };
 }
 
-function userInitial(name: string) {
-  return name.trim().slice(0, 1).toUpperCase() || "?";
-}
-
 export default function SettingsPage() {
   const user = useAuth((s) => s.session!.user);
   const signOut = useMutation({ mutationFn: logout });
@@ -69,9 +66,7 @@ export default function SettingsPage() {
             <h2 className="hub-label">Thông tin cá nhân</h2>
             <div className="pocket-list hub-list">
               <Link className="pocket-row" to="/settings?tab=profile">
-                <span className="avatar profile-avatar-sm" aria-hidden="true">
-                  {userInitial(user.fullName)}
-                </span>
+                <Avatar name={user.fullName} url={user.avatarUrl} size={40} />
                 <span className="pocket-copy">
                   <strong>{user.fullName}</strong>
                   <small>{user.email}</small>
@@ -191,12 +186,26 @@ function ProfileScreen({ user, desktop = false }: { user: User; desktop?: boolea
     <>
       <Card className={desktop ? "profile-card desk-profile" : "profile-card"}>
         <div className="profile-header">
-          <span className="avatar profile-avatar-lg" aria-hidden="true">
-            {userInitial(current.fullName)}
-          </span>
+          <Avatar
+            name={current.fullName}
+            url={current.avatarUrl}
+            size={desktop ? 56 : 68}
+          />
           <div className="profile-meta">
             <strong>{current.fullName}</strong>
             <small>{current.email}</small>
+            {current.handle && (
+              <button
+                type="button"
+                className="handle-row"
+                onClick={() => {
+                  void navigator.clipboard?.writeText("@" + current.handle);
+                  notify("Đã sao chép @" + current.handle);
+                }}
+              >
+                @{current.handle} <Copy size={12} />
+              </button>
+            )}
           </div>
         </div>
         <div className="profile-fields">

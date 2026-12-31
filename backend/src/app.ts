@@ -22,6 +22,7 @@ import { goalRoutes } from "./modules/goals/index.js";
 import { reflectionRoutes } from "./modules/reflections/index.js";
 import { adviceRoutes } from "./modules/advice/index.js";
 import { reminderRoutes } from "./modules/reminders/index.js";
+import { groupRoutes } from "./modules/groups/index.js";
 
 export async function buildApp(
   { verifyGoogleIdToken }: { verifyGoogleIdToken?: GoogleTokenVerifier } = {},
@@ -53,6 +54,8 @@ export async function buildApp(
     "/api/v1/goals/summary",
     "/api/v1/reflections",
     "/api/v1/reflections/history",
+    "/api/v1/groups/:id",
+    "/api/v1/groups/users/search",
   ]);
   const empty = z.strictObject({});
   app.addHook("preValidation", async (req) => {
@@ -218,6 +221,7 @@ export async function buildApp(
         adviceRoutes(personal);
         reminderRoutes(personal);
         reflectionRoutes(personal);
+        groupRoutes(personal);
       });
     },
     { prefix: "/api/v1" },

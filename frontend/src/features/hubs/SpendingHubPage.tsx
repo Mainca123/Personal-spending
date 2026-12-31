@@ -6,6 +6,7 @@ import {
   ReceiptText,
   Sparkles,
   Tags,
+  Users,
   Wallet,
 } from "lucide-react";
 import { ErrorText } from "../../components/ui";
@@ -110,6 +111,16 @@ export default function SpendingHubPage() {
       <section className="pocket-group">
         <h2 className="hub-label">Công cụ &amp; phân loại</h2>
         <div className="pocket-list hub-list">
+          <Link className="pocket-row" to="/groups">
+            <span className="pocket-symbol" data-tone="car">
+              <Users size={19} />
+            </span>
+            <span className="pocket-copy">
+              <strong>Nhóm chi tiêu</strong>
+              <small>Chia tiền chung &amp; quyết toán tháng</small>
+            </span>
+            <ChevronRight size={17} />
+          </Link>
           <Link className="pocket-row" to="/budgets?tab=categories">
             <span className="pocket-symbol" data-tone="utensils">
               <Tags size={19} />

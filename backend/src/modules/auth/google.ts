@@ -12,9 +12,11 @@ const claimsSchema = z.object({
   iss: z.enum(["https://accounts.google.com", "accounts.google.com"]),
   aud: z.string(),
   exp: z.number(),
+  sub: z.string().min(1).max(128).optional(),
   email: z.email().max(255),
   email_verified: z.literal(true),
   name: z.string().optional(),
+  picture: z.url().max(1000).optional(),
 });
 const invalidToken = () =>
   new ApiError(401, "UNAUTHORIZED", "Thông tin đăng nhập Google không hợp lệ.");
@@ -83,8 +85,15 @@ export function createGoogleTokenVerifier(fetchKeys: typeof fetch = fetch) {
       !claims.success || !env.GOOGLE_CLIENT_ID ||
       claims.data.aud !== env.GOOGLE_CLIENT_ID || claims.data.exp <= Date.now() / 1000
     ) throw invalidToken();
-    const { email, name } = claims.data;
-    return { email: email.toLowerCase(), fullName: name || email.split("@")[0] };
+    const { email, name, sub, picture } = claims.data;
+    const avatarUrl =
+      picture && picture.startsWith("https://") ? picture : null;
+    return {
+      sub: sub ?? null,
+      email: email.toLowerCase(),
+      fullName: name || email.split("@")[0],
+      avatarUrl,
+    };
   };
 }
 

@@ -16,6 +16,7 @@ import {
 import { adminEmail, initializeUser } from "../../db/user-defaults.js";
 import { ApiError, ok, label, uid } from "../../utils/api.js";
 import { createGoogleTokenVerifier } from "./google.js";
+import { makeHandle } from "../groups/utils.js";
 import {
   hashPassword,
   newPasswordSchema,
@@ -97,18 +98,21 @@ export function authRoutes(app: FastifyInstance, verifyGoogleIdToken = createGoo
     if (!env.GOOGLE_CLIENT_ID)
       throw new ApiError(503, "GOOGLE_AUTH_DISABLED", "Đăng nhập Google chưa được cấu hình.");
     const { credential } = z.strictObject({ credential: z.string().min(20) }).parse(req.body);
-    const { email, fullName } = await verifyGoogleIdToken(credential);
+    const { sub, email, fullName, avatarUrl } = await verifyGoogleIdToken(credential);
     const session = await db.transaction(async (tx) => {
       const findUser = () => tx
         .select({ user: sessionUser, isLocked: users.isLocked, emailVerified: users.emailVerified })
         .from(users)
-        .where(eq(users.email, email))
+        .where(sub ? sql`${users.googleSub} = ${sub} OR ${users.email} = ${email}` : eq(users.email, email))
         .for("no key update");
       let [record] = await findUser();
       if (!record) {
         const [created] = await tx.insert(users).values({
           email,
           emailVerified: true,
+          googleSub: sub,
+          handle: makeHandle(fullName),
+          avatarUrl,
           fullName: Array.from(fullName).slice(0, 120).join(""),
           passwordHash: await hashPassword(randomBytes(32).toString("base64url")),
           timezone: env.APP_TIMEZONE,
@@ -123,6 +127,23 @@ export function authRoutes(app: FastifyInstance, verifyGoogleIdToken = createGoo
         if (!record) throw invalid();
       }
       requireUnlocked(record.isLocked);
+      if (
+        (sub && !record.user.handle) ||
+        (avatarUrl && avatarUrl !== record.user.avatarUrl) ||
+        sub
+      ) {
+        const [synced] = await tx
+          .update(users)
+          .set({
+            ...(sub && { googleSub: sub }),
+            ...(avatarUrl && { avatarUrl }),
+            ...(!record.user.handle && { handle: makeHandle(record.user.fullName) }),
+            updatedAt: new Date(),
+          })
+          .where(eq(users.id, record.user.id))
+          .returning(sessionUser);
+        if (synced) record.user = synced;
+      }
       if (!record.emailVerified && record.user.role !== "admin") {
         record.user.tokenVersion = await replacePassword(
           tx, record.user.id, randomBytes(32).toString("base64url"), { verifyEmail: true },
@@ -133,25 +154,11 @@ export function authRoutes(app: FastifyInstance, verifyGoogleIdToken = createGoo
     invalidateUser(session.user.id);
     return send(reply, session);
   });
-  app.post("/auth/register", async (req, reply) => {
-    const { email, password, fullName } = z
-      .strictObject({
-        ...credentials,
-        password: newPasswordSchema,
-        fullName: label(120),
-      })
-      .parse(req.body);
-    const passwordHash = await hashPassword(password);
-    return send(
-      reply,
-      await db.transaction(async (tx) => {
-        const [user] = await tx
-          .insert(users)
-          .values({ email, fullName, passwordHash, emailVerified: false, timezone: env.APP_TIMEZONE })
-          .returning(sessionUser);
-        await initializeUser(tx, user.id);
-        return issue(tx, user);
-      }),
+  app.post("/auth/register", async () => {
+    throw new ApiError(
+      403,
+      "GOOGLE_ONLY_REGISTRATION",
+      "Vui lòng đăng nhập bằng Google để tạo tài khoản mới.",
     );
   });
   app.post("/auth/login", async (req, reply) => {

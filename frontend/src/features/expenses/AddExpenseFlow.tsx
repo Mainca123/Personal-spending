@@ -1,10 +1,19 @@
 import { useRef, useState } from "react";
-import { Camera, PenLine } from "lucide-react";
-import { AdaptiveDialog } from "../../components/ui";
+import { useNavigate } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import { Camera, ChevronRight, PenLine, Users } from "lucide-react";
+import { AdaptiveDialog, Button, Empty, ErrorText } from "../../components/ui";
+import { apiClient, useAuth } from "../../lib/api";
+import { client } from "../../lib/data";
+import { dateKey } from "../../lib/format";
 import { ExpenseForm } from "./ExpenseForm";
+import { GroupExpenseDialog } from "../groups/GroupDetailPage";
+import type { GroupDetail, GroupsOverview } from "../groups/types";
 
 export function AddExpenseFlow({ close }: { close: () => void }) {
-  const [mode, setMode] = useState<"choose" | "manual" | "receipt">("choose");
+  const [mode, setMode] = useState<"choose" | "manual" | "receipt" | "group">(
+    "choose",
+  );
   const [receiptFile, setReceiptFile] = useState<File | undefined>();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -20,6 +29,10 @@ export function AddExpenseFlow({ close }: { close: () => void }) {
         close={close}
       />
     );
+  }
+
+  if (mode === "group") {
+    return <GroupExpensePicker close={close} />;
   }
 
   return (
@@ -63,7 +76,103 @@ export function AddExpenseFlow({ close }: { close: () => void }) {
             <small>Chụp hoặc chọn ảnh để tự điền tổng và các món nhỏ</small>
           </span>
         </button>
+        <button
+          type="button"
+          className="add-expense-choice"
+          onClick={() => setMode("group")}
+        >
+          <span className="add-expense-icon">
+            <Users size={22} />
+          </span>
+          <span className="add-expense-copy">
+            <strong>Ghi chi tiêu nhóm</strong>
+            <small>Chọn nhóm, người cùng chịu và tự chia tiền</small>
+          </span>
+        </button>
       </div>
+    </AdaptiveDialog>
+  );
+}
+
+function GroupExpensePicker({ close }: { close: () => void }) {
+  const userId = useAuth((s) => s.session?.user.id);
+  const navigate = useNavigate();
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const todayStr = dateKey();
+  const month = todayStr.slice(0, 7);
+
+  const groupsQuery = useQuery({
+    queryKey: ["groups", userId],
+    queryFn: () => apiClient.get<GroupsOverview>("/groups"),
+    enabled: Boolean(userId),
+  });
+
+  const groups = groupsQuery.data?.groups ?? [];
+  const activeGroupId =
+    selectedId ?? (groups.length === 1 ? groups[0].id : null);
+
+  const detailQuery = useQuery({
+    queryKey: ["group", activeGroupId, month, userId],
+    queryFn: () =>
+      apiClient.get<GroupDetail>(`/groups/${activeGroupId}?month=${month}`),
+    enabled: Boolean(activeGroupId && userId),
+  });
+
+  if (activeGroupId && detailQuery.data) {
+    return (
+      <GroupExpenseDialog
+        groupId={activeGroupId}
+        members={detailQuery.data.members}
+        defaultDate={todayStr}
+        close={close}
+        saved={() => {
+          void client.invalidateQueries({ queryKey: ["group", activeGroupId] });
+          void client.invalidateQueries({ queryKey: ["groups"] });
+          close();
+        }}
+      />
+    );
+  }
+
+  return (
+    <AdaptiveDialog title="Chọn nhóm chi tiêu" onClose={close}>
+      <ErrorText error={groupsQuery.error || detailQuery.error} />
+      {groupsQuery.isLoading || (activeGroupId && detailQuery.isLoading) ? (
+        <Empty>Đang tải danh sách nhóm…</Empty>
+      ) : !groups.length ? (
+        <div className="grid gap-3">
+          <Empty>Bạn chưa tham gia nhóm chi tiêu nào.</Empty>
+          <Button
+            className="primary"
+            onClick={() => {
+              close();
+              navigate("/groups");
+            }}
+          >
+            Tới Nhóm chi tiêu
+          </Button>
+        </div>
+      ) : (
+        <div className="pocket-list hub-list">
+          {groups.map((g) => (
+            <button
+              key={g.id}
+              type="button"
+              className="pocket-row"
+              onClick={() => setSelectedId(g.id)}
+            >
+              <span className="pocket-symbol" data-tone="car">
+                <Users size={19} />
+              </span>
+              <span className="pocket-copy">
+                <strong>{g.name}</strong>
+                <small>{g.memberCount} thành viên</small>
+              </span>
+              <ChevronRight size={17} />
+            </button>
+          ))}
+        </div>
+      )}
     </AdaptiveDialog>
   );
 }

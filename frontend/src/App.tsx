@@ -20,6 +20,9 @@ const Reflections = lazy(
 );
 const SpendingHub = lazy(() => import("./features/hubs/SpendingHubPage"));
 const PlanHub = lazy(() => import("./features/hubs/PlanHubPage"));
+const GroupsPage = lazy(() => import("./features/groups/GroupsPage"));
+const GroupDetailPage = lazy(() => import("./features/groups/GroupDetailPage"));
+const InvitePage = lazy(() => import("./features/groups/InvitePage"));
 function ProtectedRoute() {
   const { mobile, showScanner } = useDeviceType();
   const session = useAuth((s) => s.session);
@@ -45,6 +48,9 @@ function ProtectedRoute() {
         <Route path="spending" element={<SpendingHub />} />
         <Route path="plan" element={<PlanHub />} />
         <Route path="expenses" element={<Expenses />} />
+        <Route path="groups" element={<GroupsPage />} />
+        <Route path="groups/:id" element={<GroupDetailPage />} />
+        <Route path="invite/:token" element={<InvitePage />} />
         <Route path="banks" element={<Banks />} />
         <Route path="budgets" element={<Budgets />} />
         <Route

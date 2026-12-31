@@ -119,11 +119,10 @@ function GoogleButton({
 }
 
 export default function AuthPage() {
-  const [register, setRegister] = useState(false);
   const [forgot, setForgot] = useState(false);
   const [error, setError] = useState("");
   const mutation = useMutation({
-    mutationFn: (body: unknown) => authenticate(register, body),
+    mutationFn: (body: unknown) => authenticate(false, body),
   });
   const providers = useQuery({
     queryKey: ["auth", "providers"],
@@ -201,84 +200,49 @@ export default function AuthPage() {
         </div>
       </aside>
       <section className="auth-panel">
-        <h1>{register ? "Tạo tài khoản" : "Đăng nhập"}</h1>
+        <h1>Đăng nhập</h1>
         <p className="muted">
-          {register
-            ? "Tạo không gian Gọn của riêng bạn trong vài giây."
-            : "Đăng nhập để tiếp tục nhịp sống gọn gàng của bạn."}
+          Tài khoản mới đăng nhập bằng Google. Tài khoản cũ và quản trị vẫn dùng
+          email &amp; mật khẩu như trước.
         </p>
         <form
-          key={register ? "register" : "login"}
           onSubmit={(e) => {
             e.preventDefault();
             if (busy) return;
             const values = Object.fromEntries(new FormData(e.currentTarget));
             const schema = z.object({
-              email: register
-                ? z.email("Vui lòng nhập email hợp lệ.")
-                : z
-                    .string()
-                    .trim()
-                    .min(1, "Vui lòng nhập email hoặc tên đăng nhập."),
-              password: z
+              email: z
                 .string()
-                .min(
-                  register ? 8 : 1,
-                  register
-                    ? "Mật khẩu cần ít nhất 8 ký tự."
-                    : "Vui lòng nhập mật khẩu.",
-                ),
-              ...(register && {
-                fullName: z
-                  .string()
-                  .trim()
-                  .min(1, "Vui lòng nhập họ tên.")
-                  .max(120),
-              }),
+                .trim()
+                .min(1, "Vui lòng nhập email hoặc tên đăng nhập."),
+              password: z.string().min(1, "Vui lòng nhập mật khẩu."),
             });
             const result = schema.safeParse(values);
             setError(result.success ? "" : result.error.issues[0].message);
             if (result.success) mutation.mutate(result.data);
           }}
         >
-          {register && (
-            <label>
-              Họ tên
-              <input
-                name="fullName"
-                autoComplete="name"
-                required
-                maxLength={120}
-              />
-            </label>
-          )}
           <label>
-            {register ? "Email" : "Email hoặc tên đăng nhập"}
+            Email hoặc tên đăng nhập
             <input
-              type={register ? "email" : "text"}
+              type="text"
               name="email"
-              autoComplete={register ? "email" : "username"}
+              autoComplete="username"
               autoCapitalize="none"
               spellCheck={false}
-              placeholder={
-                register ? "ban@example.com" : "Nhập email hoặc tên đăng nhập"
-              }
+              placeholder="Nhập email hoặc tên đăng nhập"
               required
             />
           </label>
           <PasswordInput
             label="Mật khẩu"
             name="password"
-            autoComplete={register ? "new-password" : "current-password"}
+            autoComplete="current-password"
           />
           {error && <p role="alert">{error}</p>}
           <ErrorText error={mutation.error} />
           <Button type="submit" className="primary" disabled={busy}>
-            {mutation.isPending
-              ? "Đang xử lý…"
-              : register
-                ? "Tạo tài khoản"
-                : "Đăng nhập"}{" "}
+            {mutation.isPending ? "Đang xử lý…" : "Đăng nhập"}{" "}
             <ArrowRight size={17} />
           </Button>
         </form>
@@ -292,28 +256,12 @@ export default function AuthPage() {
             <ErrorText error={google.error} />
           </div>
         )}
-        {!register && (
-          <Button
-            className="link"
-            disabled={busy}
-            onClick={() => setForgot(true)}
-          >
-            Quên mật khẩu?
-          </Button>
-        )}
         <Button
           className="link"
           disabled={busy}
-          onClick={() => {
-            setRegister(!register);
-            setError("");
-            mutation.reset();
-            google.reset();
-          }}
+          onClick={() => setForgot(true)}
         >
-          {register
-            ? "Đã có tài khoản? Đăng nhập"
-            : "Chưa có tài khoản? Đăng ký"}
+          Quên mật khẩu?
         </Button>
       </section>
       {forgot && <ForgotPassword close={() => setForgot(false)} />}

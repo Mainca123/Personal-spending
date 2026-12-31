@@ -3,6 +3,8 @@ export interface User {
   email: string;
   fullName: string;
   nameChangedAt?: string | null;
+  handle?: string | null;
+  avatarUrl?: string | null;
   role: "user" | "admin";
 }
 export interface Category {

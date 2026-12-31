@@ -25,6 +25,7 @@ import {
   ChevronRight,
   Plus,
   Mail,
+  Users,
 } from "lucide-react";
 import { useDeviceType } from "../../hooks/useDeviceType";
 import { useAuth } from "../../lib/api";
@@ -35,6 +36,7 @@ import { Button } from "../ui";
 import { BrandIcon } from "../BrandIcon";
 import { AddExpenseFlow } from "../../features/expenses/AddExpenseFlow";
 import { ReturnDialog } from "../../features/qr-scanner/ReturnDialog";
+import { useGroupTitle } from "../../features/groups/types";
 
 const items = [
   { to: "/", icon: LayoutDashboard, label: "Tổng quan", title: "Tổng quan" },
@@ -57,6 +59,12 @@ const items = [
     title: "Báo cáo chi tiêu",
   },
   {
+    to: "/groups",
+    icon: Users,
+    label: "Nhóm chi tiêu",
+    title: "Nhóm chi tiêu",
+  },
+  {
     to: "/banks",
     icon: Landmark,
     label: "Ngân hàng",
@@ -72,9 +80,9 @@ const items = [
   { to: "/settings", icon: Settings, label: "Cài đặt", title: "Cài đặt" },
 ];
 
-const financeItems = items.slice(0, 4);
-const growthItems = items.slice(5, 7);
-const settingsItem = items[7];
+const financeItems = items.slice(0, 5);
+const growthItems = items.slice(6, 8);
+const settingsItem = items[8];
 
 function NavItem({ item }: { item: (typeof items)[number] }) {
   return (
@@ -106,7 +114,7 @@ export function DesktopSidebar() {
           ))}
         </div>
         <div className="sidebar-bottom">
-          <NavItem item={items[4]} />
+          <NavItem item={items[5]} />
           <NavItem item={settingsItem} />
         </div>
       </nav>
@@ -120,7 +128,7 @@ const mobileTabs = [
     to: "/spending",
     label: "Chi tiêu",
     icon: Wallet,
-    matches: ["/spending", "/expenses", "/budgets", "/reports", "/banks", "/qr"],
+    matches: ["/spending", "/expenses", "/budgets", "/reports", "/banks", "/qr", "/groups", "/invite"],
   },
   {
     to: "/plan",
@@ -144,20 +152,26 @@ function MobileHeader() {
     settingsTab === "password" ||
     settingsTab === "profile";
   const back = !tab || detail;
+  const isGroupDetail = pathname.startsWith("/groups/");
+  const isInvite = pathname.startsWith("/invite/");
+  const groupTitle = useGroupTitle((s) => s.title);
   const fallback =
-    budgetTab === "advice" ||
-    budgetTab === "categories" ||
-    pathname === "/expenses" ||
-    pathname === "/budgets" ||
-    pathname === "/reports" ||
-    pathname === "/banks" ||
-    pathname === "/qr"
-      ? "/spending"
-      : pathname === "/goals" || pathname === "/reflections"
-        ? "/plan"
-        : settingsTab
-          ? "/settings"
-          : "/";
+    isGroupDetail || isInvite
+      ? "/groups"
+      : budgetTab === "advice" ||
+          budgetTab === "categories" ||
+          pathname === "/expenses" ||
+          pathname === "/budgets" ||
+          pathname === "/reports" ||
+          pathname === "/banks" ||
+          pathname === "/groups" ||
+          pathname === "/qr"
+        ? "/spending"
+        : pathname === "/goals" || pathname === "/reflections"
+          ? "/plan"
+          : settingsTab
+            ? "/settings"
+            : "/";
   const title =
     budgetTab === "advice"
       ? "Gợi ý chi tiêu"
@@ -169,11 +183,15 @@ function MobileHeader() {
             ? "Lịch nhắc"
             : settingsTab === "password"
               ? "Đổi mật khẩu"
-              : pathname === "/reports"
-                ? "Biểu đồ chi tiêu"
-                : pathname === "/qr"
-                  ? "Quét VietQR"
-                  : tab?.label || items.find((i) => i.to === pathname)?.title;
+              : isGroupDetail
+                ? groupTitle || "Chi tiết nhóm"
+                : isInvite
+                  ? "Lời mời nhóm"
+                  : pathname === "/reports"
+                    ? "Biểu đồ chi tiêu"
+                    : pathname === "/qr"
+                      ? "Quét VietQR"
+                      : tab?.label || items.find((i) => i.to === pathname)?.title;
   return (
     <header className="pocket-header">
       {back && (
@@ -229,7 +247,9 @@ function MobileBottomNav({ add, quick }: { add: () => void; quick: boolean }) {
       )}
       <nav className="bottom" aria-label="Điều hướng chính">
         {mobileTabs.map(({ to, label, icon: Icon, matches }) => {
-          const active = matches.includes(pathname);
+          const active = matches.some((m) =>
+            m === "/" ? pathname === "/" : pathname === m || pathname.startsWith(m + "/"),
+          );
           return (
             <Link
               key={to}
@@ -300,12 +320,15 @@ export default function AppShell() {
   const finance =
     financeItems.some((item) => item.to === pathname) ||
     pathname === "/spending";
+  const groupTitle = useGroupTitle((s) => s.title);
   const currentTitle =
-    mobileTabs.find((t) => t.to === pathname)?.label ||
-    items.find((i) =>
-      i.to === "/" ? pathname === "/" : pathname.startsWith(i.to),
-    )?.title ||
-    env.appName;
+    pathname.startsWith("/groups/")
+      ? groupTitle || "Chi tiết nhóm"
+      : mobileTabs.find((t) => t.to === pathname)?.label ||
+        items.find((i) =>
+          i.to === "/" ? pathname === "/" : pathname.startsWith(i.to),
+        )?.title ||
+        env.appName;
 
   return (
     <div className={mobile ? "mobile" : desktop ? "desktop" : "tablet"}>
