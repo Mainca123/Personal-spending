@@ -8,6 +8,7 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
+  Crown,
   History,
   Link2,
   LockKeyhole,
@@ -16,6 +17,7 @@ import {
   RefreshCw,
   Search,
   Trash2,
+  UserMinus,
   UserPlus,
   X,
 } from "lucide-react";
@@ -60,6 +62,7 @@ export default function GroupDetailPage() {
   const [inviting, setInviting] = useState(false);
   const [reopening, setReopening] = useState(false);
   const [deletingGroup, setDeletingGroup] = useState(false);
+  const [removingMember, setRemovingMember] = useState<GroupDetail["members"][number] | null>(null);
   const [showAudit, setShowAudit] = useState(false);
 
   const queryKey = ["group", id, month, userId];
@@ -322,8 +325,13 @@ export default function GroupDetailPage() {
                   <div key={m.id} className="pocket-row">
                     <Avatar name={m.fullName} url={m.avatarUrl} size={38} />
                     <span className="pocket-copy">
-                      <strong>
-                        {m.fullName}{" "}
+                      <strong className="member-name-row">
+                        {m.fullName}
+                        {m.role === "owner" && (
+                          <span className="owner-crown" title="Trưởng nhóm" aria-label="Trưởng nhóm">
+                            <Crown size={13} aria-hidden="true" />
+                          </span>
+                        )}
                         {confirmed && (
                           <CheckCircle2
                             size={14}
@@ -486,15 +494,43 @@ export default function GroupDetailPage() {
                 <div key={m.id} className="pocket-row">
                   <Avatar name={m.fullName} url={m.avatarUrl} size={38} />
                   <span className="pocket-copy">
-                    <strong>{m.fullName}</strong>
+                    <strong className="member-name-row">
+                      {m.fullName}
+                      {m.role === "owner" && (
+                        <span className="owner-badge">
+                          <Crown size={11} aria-hidden="true" /> Trưởng nhóm
+                        </span>
+                      )}
+                    </strong>
                     <small>
-                      {m.handle ? `@${m.handle} · ` : ""}
-                      {m.role === "owner" ? "Chủ nhóm" : "Thành viên"}
+                      {m.handle ? `@${m.handle}` : m.role === "owner" ? "Quản lý nhóm" : "Thành viên"}
+                      {m.role !== "owner" && m.hasExpenses ? " · Đã có chi tiêu" : ""}
                     </small>
                   </span>
+                  {isOwner && m.role !== "owner" && (
+                    <button
+                      type="button"
+                      className="member-remove-btn"
+                      disabled={Boolean(m.hasExpenses)}
+                      title={
+                        m.hasExpenses
+                          ? "Thành viên đã có chi tiêu hoặc phần chia nên chưa thể xóa"
+                          : `Xóa ${m.fullName} khỏi nhóm`
+                      }
+                      aria-label={`Xóa ${m.fullName}`}
+                      onClick={() => setRemovingMember(m)}
+                    >
+                      <UserMinus size={16} aria-hidden="true" />
+                    </button>
+                  )}
                 </div>
               ))}
             </div>
+            {isOwner && members.some((m) => m.role !== "owner" && m.hasExpenses) && (
+              <small className="member-rule-note">
+                Thành viên đã có khoản chi hoặc phần chia không thể xóa để tránh sai lệch sổ sách và quyết toán.
+              </small>
+            )}
           </section>
 
           {isOwner && (
@@ -575,6 +611,18 @@ export default function GroupDetailPage() {
             void client.invalidateQueries({ queryKey: ["groups"] });
             notify("Đã xóa nhóm.");
             navigate("/groups", { replace: true });
+          }}
+        />
+      )}
+
+      {removingMember && (
+        <RemoveMemberDialog
+          groupId={id}
+          member={removingMember}
+          close={() => setRemovingMember(null)}
+          removed={() => {
+            setRemovingMember(null);
+            refreshAll();
           }}
         />
       )}
@@ -1077,6 +1125,57 @@ function ReopenMonthDialog({
           {submit.isPending ? "Đang xử lý…" : "Xác nhận mở lại"}
         </Button>
       </form>
+    </AdaptiveDialog>
+  );
+}
+
+function RemoveMemberDialog({
+  groupId,
+  member,
+  close,
+  removed,
+}: {
+  groupId: string;
+  member: GroupDetail["members"][number];
+  close: () => void;
+  removed: () => void;
+}) {
+  const remove = useMutation({
+    mutationFn: () =>
+      apiClient.delete(`/groups/${groupId}/members/${member.id}`),
+    onSuccess: () => {
+      notify(`Đã xóa ${member.fullName} khỏi nhóm.`);
+      removed();
+    },
+  });
+  return (
+    <AdaptiveDialog
+      title="Xóa thành viên"
+      onClose={() => {
+        if (!remove.isPending) close();
+      }}
+    >
+      <div className="grid gap-3">
+        <p>
+          Bạn có chắc muốn xóa <strong>{member.fullName}</strong> khỏi nhóm?
+          Thành viên này chưa có khoản chi hoặc phần chia nào nên việc xóa không
+          ảnh hưởng tới sổ sách hay quyết toán.
+        </p>
+        <ErrorText error={remove.error} />
+        <div className="chips">
+          <Button type="button" disabled={remove.isPending} onClick={close}>
+            Hủy
+          </Button>
+          <Button
+            type="button"
+            className="danger"
+            disabled={remove.isPending}
+            onClick={() => remove.mutate()}
+          >
+            {remove.isPending ? "Đang xóa…" : "Xóa thành viên"}
+          </Button>
+        </div>
+      </div>
     </AdaptiveDialog>
   );
 }

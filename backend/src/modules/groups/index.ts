@@ -545,6 +545,17 @@ export function groupRoutes(app: FastifyInstance) {
       );
       const unsettledMonths = unsettledRows.map((r) => r.mk);
 
+      const { rows: activeMemberRows } = await c.query<{ user_id: string }>(
+        `SELECT DISTINCT paid_by AS user_id FROM group_expenses WHERE group_id = $1
+         UNION
+         SELECT DISTINCT s.user_id
+         FROM group_expense_splits s
+         JOIN group_expenses e ON e.id = s.expense_id
+         WHERE e.group_id = $1`,
+        [groupId],
+      );
+      const membersWithExpenses = new Set(activeMemberRows.map((r) => r.user_id));
+
       const memberLookup = new Map(memberRows.map((m) => [m.id, m]));
       const sortedExpenses = [...expenses].sort((a, b) => {
         if (a.expense_date !== b.expense_date) return a.expense_date < b.expense_date ? 1 : -1;
@@ -584,6 +595,7 @@ export function groupRoutes(app: FastifyInstance) {
             handle: m.handle,
             avatarUrl: m.avatar_url,
             role: m.role,
+            hasExpenses: membersWithExpenses.has(m.id),
             paid: t.paid,
             owed: t.owed,
             balance,
@@ -1283,6 +1295,73 @@ export function groupRoutes(app: FastifyInstance) {
       }
       await writeAudit(c, groupId, userId, "MỞ_LẠI_THÁNG", monthKey, null, null, reason);
       return ok({ reopened: true });
+    });
+  });
+
+  // Remove a member (OWNER ONLY — blocked if member has any expense or split history)
+  app.delete("/groups/:id/members/:memberId", async (req) => {
+    const userId = uid(req);
+    const groupId = idOf(req);
+    const { memberId } = z.object({ memberId: z.uuid() }).parse(req.params);
+    if (memberId === userId) {
+      throw new ApiError(
+        400,
+        "CANNOT_REMOVE_OWNER",
+        "Trưởng nhóm không thể tự xóa chính mình khỏi nhóm.",
+      );
+    }
+    return withTx(async (c) => {
+      await requireOwner(c, groupId, userId);
+      const { rows: targetRows } = await c.query<{
+        role: "owner" | "member";
+        full_name: string;
+      }>(
+        `SELECT gm.role, u.full_name
+         FROM group_members gm
+         JOIN users u ON u.id = gm.user_id
+         WHERE gm.group_id = $1 AND gm.user_id = $2
+         FOR UPDATE OF gm`,
+        [groupId, memberId],
+      );
+      if (!targetRows.length) {
+        throw new ApiError(404, "NOT_FOUND", "Không tìm thấy thành viên trong nhóm.");
+      }
+      if (targetRows[0].role === "owner") {
+        throw new ApiError(400, "CANNOT_REMOVE_OWNER", "Không thể xóa trưởng nhóm.");
+      }
+      const { rows: histRows } = await c.query<{ has_hist: boolean }>(
+        `SELECT (
+           EXISTS (SELECT 1 FROM group_expenses WHERE group_id = $1 AND paid_by = $2)
+           OR EXISTS (
+             SELECT 1 FROM group_expense_splits s
+             JOIN group_expenses e ON e.id = s.expense_id
+             WHERE e.group_id = $1 AND s.user_id = $2
+           )
+         ) AS has_hist`,
+        [groupId, memberId],
+      );
+      if (histRows[0]?.has_hist) {
+        throw new ApiError(
+          409,
+          "MEMBER_HAS_EXPENSES",
+          "Không thể xóa thành viên đã có khoản chi hoặc phần chia trong nhóm để tránh sai lệch sổ sách và quyết toán.",
+        );
+      }
+      await c.query(
+        "DELETE FROM group_members WHERE group_id = $1 AND user_id = $2",
+        [groupId, memberId],
+      );
+      await writeAudit(
+        c,
+        groupId,
+        userId,
+        "XÓA_THÀNH_VIÊN",
+        memberId,
+        { fullName: targetRows[0].full_name },
+        null,
+        `Đã xóa ${targetRows[0].full_name} khỏi nhóm`,
+      );
+      return ok({ removed: true });
     });
   });
 

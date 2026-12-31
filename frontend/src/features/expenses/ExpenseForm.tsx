@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Camera, Loader2 } from "lucide-react";
+import { Camera, Image as ImageIcon, Loader2 } from "lucide-react";
 import { useDeviceType } from "../../hooks/useDeviceType";
 import { usePeriod } from "../../lib/data";
 import { monthKey, firstOpenMonth, money } from "../../lib/format";
@@ -199,31 +199,51 @@ export function ExpenseForm({
         <div className={mobile ? "pocket-fields" : "contents"}>
           {!item && showReceiptScan && (
             <div className="receipt-scan-bar">
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                hidden
-                disabled={busy}
-                onChange={(e) => handleReceiptFile(e.currentTarget.files?.[0])}
-              />
-              <button
-                type="button"
-                className="receipt-scan-btn"
-                disabled={busy}
-                onClick={() => fileInputRef.current?.click()}
-              >
-                {scanning ? (
+              {scanning ? (
+                <div className="receipt-scan-btn" aria-live="polite">
                   <Loader2 size={17} className="spin" />
-                ) : (
-                  <Camera size={17} />
-                )}
-                <span>
-                  {scanning
-                    ? "Đang đọc & phân tích hóa đơn…"
-                    : "Quét ảnh hóa đơn khác"}
-                </span>
-              </button>
+                  <span>Đang đọc &amp; phân tích hóa đơn…</span>
+                </div>
+              ) : (
+                <div className="receipt-scan-actions">
+                  <label
+                    className={"receipt-scan-btn" + (busy ? " disabled" : "")}
+                  >
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      className="sr-only-file"
+                      disabled={busy}
+                      onChange={(e) => {
+                        const file = e.currentTarget.files?.[0];
+                        e.currentTarget.value = "";
+                        void handleReceiptFile(file);
+                      }}
+                    />
+                    <Camera size={17} aria-hidden="true" />
+                    <span>Chụp hóa đơn</span>
+                  </label>
+                  <label
+                    className={"receipt-scan-btn" + (busy ? " disabled" : "")}
+                  >
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="sr-only-file"
+                      disabled={busy}
+                      onChange={(e) => {
+                        const file = e.currentTarget.files?.[0];
+                        e.currentTarget.value = "";
+                        void handleReceiptFile(file);
+                      }}
+                    />
+                    <ImageIcon size={17} aria-hidden="true" />
+                    <span>Chọn ảnh</span>
+                  </label>
+                </div>
+              )}
               {scanNotice && (
                 <small className="receipt-scan-ok">{scanNotice}</small>
               )}

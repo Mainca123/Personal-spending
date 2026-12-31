@@ -55,6 +55,7 @@ export interface GroupMemberStat {
   handle: string | null;
   avatarUrl: string | null;
   role: "owner" | "member";
+  hasExpenses?: boolean;
   paid: number;
   owed: number;
   balance: number;

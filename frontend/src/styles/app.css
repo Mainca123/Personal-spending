@@ -1659,11 +1659,13 @@ article.tx.tx-cancelled {
   gap: 10px;
 }
 .add-expense-choice {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 14px;
   width: 100%;
   padding: 14px 16px;
+  cursor: pointer;
   border-radius: 14px;
   border: 1px solid var(--edge);
   background: #fff;
@@ -1707,11 +1709,28 @@ article.tx.tx-cancelled {
   font-size: 0.98rem;
   font-weight: 680;
 }
+.sr-only-file {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
 .receipt-scan-bar {
   display: grid;
   gap: 6px;
 }
+.receipt-scan-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
 .receipt-scan-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1725,9 +1744,14 @@ article.tx.tx-cancelled {
   color: var(--ink);
   font-weight: 600;
   font-size: 0.92rem;
+  cursor: pointer;
   transition: background 0.15s ease, border-color 0.15s ease;
 }
-.receipt-scan-btn:hover:not(:disabled) {
+.receipt-scan-btn.disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.receipt-scan-btn:hover:not(.disabled):not(:disabled) {
   background: #dcf3e9;
   border-color: var(--ink);
 }

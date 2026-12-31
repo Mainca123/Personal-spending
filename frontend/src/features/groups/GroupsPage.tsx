@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ChevronRight, Plus, Users } from "lucide-react";
+import { ChevronRight, Crown, Plus, Users } from "lucide-react";
 import { Avatar } from "../../components/Avatar";
 import {
   AdaptiveDialog,
@@ -126,7 +126,13 @@ export default function GroupsPage() {
                     <strong>{g.name}</strong>
                     <small>
                       {g.memberCount} thành viên ·{" "}
-                      {g.role === "owner" ? "Chủ nhóm" : "Thành viên"}
+                      {g.role === "owner" ? (
+                        <span className="owner-inline">
+                          <Crown size={11} aria-hidden="true" /> Trưởng nhóm
+                        </span>
+                      ) : (
+                        "Thành viên"
+                      )}
                     </small>
                   </div>
                   <ChevronRight size={17} className="muted" />

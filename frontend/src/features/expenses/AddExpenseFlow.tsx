@@ -1,7 +1,14 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Camera, ChevronRight, PenLine, Users } from "lucide-react";
+import {
+  Camera,
+  ChevronLeft,
+  ChevronRight,
+  Image as ImageIcon,
+  PenLine,
+  Users,
+} from "lucide-react";
 import { AdaptiveDialog, Button, Empty, ErrorText } from "../../components/ui";
 import { apiClient, useAuth } from "../../lib/api";
 import { client } from "../../lib/data";
@@ -11,11 +18,16 @@ import { GroupExpenseDialog } from "../groups/GroupDetailPage";
 import type { GroupDetail, GroupsOverview } from "../groups/types";
 
 export function AddExpenseFlow({ close }: { close: () => void }) {
-  const [mode, setMode] = useState<"choose" | "manual" | "receipt" | "group">(
-    "choose",
-  );
+  const [mode, setMode] = useState<
+    "choose" | "receipt-source" | "manual" | "receipt" | "group"
+  >("choose");
   const [receiptFile, setReceiptFile] = useState<File | undefined>();
-  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const pickFile = (file?: File) => {
+    if (!file) return;
+    setReceiptFile(file);
+    setMode("receipt");
+  };
 
   if (mode === "manual") {
     return <ExpenseForm close={close} />;
@@ -35,25 +47,68 @@ export function AddExpenseFlow({ close }: { close: () => void }) {
     return <GroupExpensePicker close={close} />;
   }
 
+  if (mode === "receipt-source") {
+    return (
+      <AdaptiveDialog title="Quét hóa đơn" onClose={close}>
+        <div className="add-expense-choices">
+          <label className="add-expense-choice accent">
+            <input
+              type="file"
+              accept="image/*"
+              capture="environment"
+              className="sr-only-file"
+              onChange={(e) => {
+                const file = e.currentTarget.files?.[0];
+                e.currentTarget.value = "";
+                pickFile(file);
+              }}
+            />
+            <span className="add-expense-icon">
+              <Camera size={22} />
+            </span>
+            <span className="add-expense-copy">
+              <strong>Chụp ảnh bằng camera</strong>
+              <small>Mở trực tiếp camera sau để chụp hóa đơn</small>
+            </span>
+          </label>
+          <label className="add-expense-choice">
+            <input
+              type="file"
+              accept="image/*"
+              className="sr-only-file"
+              onChange={(e) => {
+                const file = e.currentTarget.files?.[0];
+                e.currentTarget.value = "";
+                pickFile(file);
+              }}
+            />
+            <span className="add-expense-icon">
+              <ImageIcon size={22} />
+            </span>
+            <span className="add-expense-copy">
+              <strong>Chọn ảnh từ thư viện</strong>
+              <small>Tải ảnh hóa đơn đã chụp sẵn trên máy</small>
+            </span>
+          </label>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => setMode("choose")}
+          >
+            <ChevronLeft size={16} aria-hidden="true" /> Quay lại
+          </button>
+        </div>
+      </AdaptiveDialog>
+    );
+  }
+
   return (
     <AdaptiveDialog title="Thêm khoản chi" onClose={close}>
       <div className="add-expense-choices">
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="image/*"
-          hidden
-          onChange={(e) => {
-            const file = e.currentTarget.files?.[0];
-            if (!file) return;
-            setReceiptFile(file);
-            setMode("receipt");
-          }}
-        />
         <button
           type="button"
           className="add-expense-choice accent"
-          onClick={() => fileInputRef.current?.click()}
+          onClick={() => setMode("receipt-source")}
         >
           <span className="add-expense-icon">
             <Camera size={22} />
