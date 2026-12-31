@@ -37,7 +37,8 @@ export function Avatar({
   className?: string;
   size?: number;
 }) {
-  const [failed, setFailed] = useState(false);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const failed = Boolean(url && failedUrl === url);
   const text = initials(name);
   const tone = avatarTone(name.trim().toLowerCase());
   const fontRatio = text.length > 1 ? 0.34 : 0.4;
@@ -55,7 +56,7 @@ export function Avatar({
         width={size}
         height={size}
         referrerPolicy="no-referrer"
-        onError={() => setFailed(true)}
+        onError={() => setFailedUrl(url)}
         className={"avatar avatar-img" + (className ? " " + className : "")}
         style={baseStyle}
       />

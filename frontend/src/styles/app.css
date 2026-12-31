@@ -1251,6 +1251,19 @@ article.tx.tx-cancelled {
   max-width: 400px;
   justify-self: center;
 }
+.auth-manual {
+  display: grid;
+  gap: 10px;
+}
+.auth-manual form {
+  margin: 0;
+}
+.auth-manual-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
 .tablet .sidebar {
   width: 190px;
 }

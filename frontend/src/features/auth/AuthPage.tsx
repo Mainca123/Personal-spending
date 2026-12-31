@@ -111,7 +111,6 @@ function GoogleButton({
   }, [clientId, onCredential]);
   return (
     <>
-      <div className="auth-divider">hoặc</div>
       <div ref={container} className="auth-google-button" />
       <ErrorText error={error} />
     </>
@@ -119,6 +118,7 @@ function GoogleButton({
 }
 
 export default function AuthPage() {
+  const [showManual, setShowManual] = useState(false);
   const [forgot, setForgot] = useState(false);
   const [error, setError] = useState("");
   const mutation = useMutation({
@@ -133,6 +133,11 @@ export default function AuthPage() {
     staleTime: 5 * 60_000,
   });
   const google = useMutation({ mutationFn: authenticateWithGoogle });
+  const googleAvailable = Boolean(
+    providers.data?.googleEnabled && providers.data.googleClientId,
+  );
+  const manualOpen =
+    showManual || (providers.isSuccess && !googleAvailable);
   const busy = mutation.isPending || google.isPending;
   return (
     <main className="auth">
@@ -205,64 +210,92 @@ export default function AuthPage() {
           Tài khoản mới đăng nhập bằng Google. Tài khoản cũ và quản trị vẫn dùng
           email &amp; mật khẩu như trước.
         </p>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (busy) return;
-            const values = Object.fromEntries(new FormData(e.currentTarget));
-            const schema = z.object({
-              email: z
-                .string()
-                .trim()
-                .min(1, "Vui lòng nhập email hoặc tên đăng nhập."),
-              password: z.string().min(1, "Vui lòng nhập mật khẩu."),
-            });
-            const result = schema.safeParse(values);
-            setError(result.success ? "" : result.error.issues[0].message);
-            if (result.success) mutation.mutate(result.data);
-          }}
-        >
-          <label>
-            Email hoặc tên đăng nhập
-            <input
-              type="text"
-              name="email"
-              autoComplete="username"
-              autoCapitalize="none"
-              spellCheck={false}
-              placeholder="Nhập email hoặc tên đăng nhập"
-              required
-            />
-          </label>
-          <PasswordInput
-            label="Mật khẩu"
-            name="password"
-            autoComplete="current-password"
-          />
-          {error && <p role="alert">{error}</p>}
-          <ErrorText error={mutation.error} />
-          <Button type="submit" className="primary" disabled={busy}>
-            {mutation.isPending ? "Đang xử lý…" : "Đăng nhập"}{" "}
-            <ArrowRight size={17} />
-          </Button>
-        </form>
         <ErrorText error={providers.error} />
-        {providers.data?.googleEnabled && providers.data.googleClientId && (
+        {googleAvailable && (
           <div className="auth-google" inert={busy}>
             <GoogleButton
-              clientId={providers.data.googleClientId}
+              clientId={providers.data!.googleClientId!}
               onCredential={google.mutate}
             />
             <ErrorText error={google.error} />
           </div>
         )}
-        <Button
-          className="link"
-          disabled={busy}
-          onClick={() => setForgot(true)}
-        >
-          Quên mật khẩu?
-        </Button>
+        {googleAvailable && <div className="auth-divider">hoặc</div>}
+        {!manualOpen ? (
+          <Button
+            type="button"
+            disabled={busy}
+            aria-expanded={manualOpen}
+            onClick={() => setShowManual(true)}
+          >
+            Đăng nhập bằng email &amp; mật khẩu
+          </Button>
+        ) : (
+          <div className="auth-manual">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (busy) return;
+                const values = Object.fromEntries(new FormData(e.currentTarget));
+                const schema = z.object({
+                  email: z
+                    .string()
+                    .trim()
+                    .min(1, "Vui lòng nhập email hoặc tên đăng nhập."),
+                  password: z.string().min(1, "Vui lòng nhập mật khẩu."),
+                });
+                const result = schema.safeParse(values);
+                setError(result.success ? "" : result.error.issues[0].message);
+                if (result.success) mutation.mutate(result.data);
+              }}
+            >
+              <label>
+                Email hoặc tên đăng nhập
+                <input
+                  type="text"
+                  name="email"
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  placeholder="Nhập email hoặc tên đăng nhập"
+                  required
+                />
+              </label>
+              <PasswordInput
+                label="Mật khẩu"
+                name="password"
+                autoComplete="current-password"
+              />
+              {error && <p role="alert">{error}</p>}
+              <ErrorText error={mutation.error} />
+              <Button type="submit" className="primary" disabled={busy}>
+                {mutation.isPending ? "Đang xử lý…" : "Đăng nhập"}{" "}
+                <ArrowRight size={17} />
+              </Button>
+            </form>
+            <div className="auth-manual-actions">
+              <Button
+                className="link"
+                disabled={busy}
+                onClick={() => setForgot(true)}
+              >
+                Quên mật khẩu?
+              </Button>
+              {googleAvailable && (
+                <Button
+                  className="link"
+                  disabled={busy}
+                  onClick={() => {
+                    setError("");
+                    setShowManual(false);
+                  }}
+                >
+                  Ẩn biểu mẫu
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
       </section>
       {forgot && <ForgotPassword close={() => setForgot(false)} />}
     </main>

@@ -52,19 +52,6 @@ export function AddExpenseFlow({ close }: { close: () => void }) {
         />
         <button
           type="button"
-          className="add-expense-choice"
-          onClick={() => setMode("manual")}
-        >
-          <span className="add-expense-icon">
-            <PenLine size={22} />
-          </span>
-          <span className="add-expense-copy">
-            <strong>Ghi thủ công</strong>
-            <small>Tự nhập số tiền, danh mục và ghi chú</small>
-          </span>
-        </button>
-        <button
-          type="button"
           className="add-expense-choice accent"
           onClick={() => fileInputRef.current?.click()}
         >
@@ -79,13 +66,26 @@ export function AddExpenseFlow({ close }: { close: () => void }) {
         <button
           type="button"
           className="add-expense-choice"
+          onClick={() => setMode("manual")}
+        >
+          <span className="add-expense-icon">
+            <PenLine size={22} />
+          </span>
+          <span className="add-expense-copy">
+            <strong>Ghi khoản chi cá nhân</strong>
+            <small>Tự nhập số tiền, danh mục và ghi chú</small>
+          </span>
+        </button>
+        <button
+          type="button"
+          className="add-expense-choice"
           onClick={() => setMode("group")}
         >
           <span className="add-expense-icon">
             <Users size={22} />
           </span>
           <span className="add-expense-copy">
-            <strong>Ghi chi tiêu nhóm</strong>
+            <strong>Ghi khoản chi nhóm</strong>
             <small>Chọn nhóm, người cùng chịu và tự chia tiền</small>
           </span>
         </button>
