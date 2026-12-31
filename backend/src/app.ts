@@ -57,6 +57,7 @@ export async function buildApp(
     "/api/v1/groups/:id",
     "/api/v1/groups/:id/members",
     "/api/v1/groups/users/search",
+    "/api/v1/ai/spending/preview",
   ]);
   const empty = z.strictObject({});
   app.addHook("preValidation", async (req) => {

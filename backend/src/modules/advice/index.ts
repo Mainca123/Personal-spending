@@ -5,6 +5,7 @@ import { loadOverview } from "../stats/index.js";
 import { analyze, reportCache } from "./analysis.js";
 import { ask, comment } from "./ai.js";
 import { reviewGoal } from "./goals.js";
+import { buildSpendingInsightsData } from "./insights.js";
 
 // Accept digit strings without coercing null, booleans, units or decimals.
 const wholeNumber = z.union([
@@ -48,18 +49,59 @@ export async function spending(user: string, period: string) {
     },
   };
 }
+
+const insightTag = z.enum([
+  "pace",
+  "leak",
+  "trend",
+  "group",
+  "receipt",
+  "goal",
+]);
+const insightSeverity = z.enum(["safe", "warning", "danger"]);
+
 export function adviceRoutes(app: FastifyInstance) {
   app.post("/goals/:id/review", async (req) => {
     z.strictObject({}).parse(req.body ?? {});
     return ok(await reviewGoal(uid(req), idOf(req)));
   });
+
+  // Free instant preview of all visual charts & deterministic metrics (costs 0 AI quota).
+  app.get("/ai/spending/preview", async (req) => {
+    const q = z
+      .strictObject({
+        month,
+        includeReceipts: z
+          .enum(["true", "false"])
+          .optional()
+          .default("false"),
+      })
+      .parse(req.query);
+    const { visuals } = await buildSpendingInsightsData(
+      uid(req),
+      q.month,
+      q.includeReceipts === "true",
+    );
+    return ok(visuals);
+  });
+
   app.post("/ai/spending", async (req) => {
-    const { month: period } = z.strictObject({ month }).parse(req.body);
+    const { month: period, includeReceipts } = z
+      .strictObject({
+        month,
+        includeReceipts: z.boolean().optional().default(false),
+      })
+      .parse(req.body);
     const user = uid(req);
-    const { ids, groups, summary } = await spending(user, period);
-    const cache = reportCache(user, "spending:" + period, {
+    const { ids, visuals, aiPayload } = await buildSpendingInsightsData(
+      user,
+      period,
+      includeReceipts,
+    );
+    const cache = reportCache(user, "spending-v2:" + period, {
       ids,
-      summary,
+      includeReceipts,
+      aiPayload,
     });
     const result = await analyze(user, cache, async () => {
       const proposal = z.object({
@@ -68,59 +110,87 @@ export function adviceRoutes(app: FastifyInstance) {
             .number()
             .int()
             .min(0)
-            .max(summary.groups.length - 1),
+            .max(aiPayload.groups.length - 1),
         ),
         amountLimit: wholeNumber.pipe(money),
         reason: comment,
       });
+      const insightSchema = z.object({
+        tag: insightTag.catch("trend"),
+        severity: insightSeverity.catch("warning"),
+        title: z.string().trim().min(2).max(120),
+        detail: comment,
+      });
       const advice = await ask(
-        'Chi tiêu tháng bằng VND. Chỉ ra vấn đề lớn nhất kèm số tiền, ưu tiên nhóm vượt trần (remaining âm). Đưa 1-2 lệnh cụ thể, mạnh dạn như "Dừng mua quần áo đến hết tháng", kèm mức cắt hoặc việc làm ngay. Không kể lại số liệu, không khuyên chung chung, không suy đoán thu nhập hay số ngày đã trôi qua. Nếu thiếu dữ liệu, yêu cầu một việc để bổ sung. JSON {"summary":"một kết luận","suggestions":["hành động"],"budgets":[]}. Chỉ đề xuất tối đa một hạn mức tối đa cho TOÀN THÁNG khi có căn cứ rõ ràng, dạng {"index":0,"amountLimit":số nguyên VND,"reason":"căn cứ"}. Bỏ qua min, nhóm vượt trần và nhóm chưa chi. Không tăng hạn mức, không dùng số dư hoặc giữ nguyên hạn mức.',
-        summary,
+        [
+          "Bạn là cố vấn tài chính cá nhân tiếng Việt sắc bén, thực tế, trả về JSON thuần.",
+          "Dữ liệu đã được backend tính toán chính xác bằng VND. KHÔNG tự bịa số, KHÔNG nhắc lại số liệu khô khan, KHÔNG suy đoán thu nhập.",
+          "Hãy khai thác đầy đủ các khía cạnh CÓ dữ liệu: (1) tốc độ chi & ngân sách an toàn mỗi ngày, (2) rò rỉ nhỏ <50k & khung giờ/cuối tuần, (3) xu hướng 3 tháng gần nhất, (4) chi tiêu nhóm ứng hộ/thực chịu (nếu sharedGroups != null), (5) món/cửa hàng lặp lại trên hóa đơn (nếu receiptHighlights != null), (6) mục tiêu/ngân sách tối thiểu min & chuỗi kỷ luật (nếu có).",
+          'JSON schema: {"summary":"1 câu kết luận đắt giá","insights":[{"tag":"pace|leak|trend|group|receipt|goal","severity":"safe|warning|danger","title":"tiêu đề ngắn <= 8 từ","detail":"1-2 câu sắc bén có số cụ thể & việc làm ngay"}],"suggestions":["2-3 hành động cụ thể"],"budgets":[{"index":số,"amountLimit":số nguyên VND,"reason":"căn cứ ngắn"}]}.',
+          "insights gồm 3-5 thẻ đa dạng tag. budgets tối đa 3 đề xuất hạn mức MAX có căn cứ rõ (dựa trên spent/avg3m/projected), BỎ QUA loại min và nhóm chưa có chi tiêu (spent=0).",
+        ].join(" "),
+        aiPayload,
         z.object({
           summary: comment,
+          insights: z.array(insightSchema.nullable().catch(null)).catch([]),
           suggestions: z.array(comment).min(1),
           budgets: z.array(proposal.nullable().catch(null)).catch([]),
         }),
       );
-      const budget = advice.budgets.find((item) => {
-        if (!item) return false;
-        const { index, amountLimit } = item;
-        const g = groups[index];
-        if (
-          g.type === "min" ||
-          !g.spent ||
-          amountLimit < 1000 ||
-          amountLimit <= g.spent
-        )
-          return false;
-        return (
-          !g.budget ||
-          (amountLimit < g.budget && amountLimit !== g.budget - g.spent)
-        );
-      });
-      // Calculate the largest overrun from the ledger, even if the model
-      // starts its answer with a recap or makes an arithmetic mistake.
-      const worst = summary.groups.reduce((a, b) =>
-        (b.remaining ?? 0) < (a.remaining ?? 0) ? b : a,
-      );
-      const headline =
-        worst.remaining != null && worst.remaining < 0
-          ? `${worst.name} đã vượt hạn mức ${(-worst.remaining).toLocaleString("vi-VN")}đ.`
+
+      // Deduplicate & validate up to 3 actionable max-budget proposals.
+      const seenBudgetIdx = new Set<number>();
+      const validBudgets = [];
+      for (const item of advice.budgets) {
+        if (!item || seenBudgetIdx.has(item.index)) continue;
+        const g = visuals.categories[item.index];
+        if (!g || g.budgetType === "min" || g.spent <= 0) continue;
+        if (item.amountLimit < 1000) continue;
+        if (g.budget && item.amountLimit === g.budget) continue;
+        if (g.budget && item.amountLimit === g.budget - g.spent) continue;
+        seenBudgetIdx.add(item.index);
+        validBudgets.push({
+          ...item,
+          categoryId: ids[item.index],
+          categoryName: g.categoryName,
+          currentBudget: g.budget,
+        });
+        if (validBudgets.length >= 3) break;
+      }
+
+      // Pin exact headline from server calculations when there is a hard overrun or projected overrun.
+      const worstOver = visuals.categories
+        .filter((c) => c.budgetType === "max" && c.remaining !== null && c.remaining < 0)
+        .sort((a, b) => a.remaining! - b.remaining!)[0];
+      const headline = worstOver
+        ? `${worstOver.categoryName} đã vượt hạn mức ${(-worstOver.remaining!).toLocaleString("vi-VN")}đ.`
+        : visuals.pace.projectedDelta !== null && visuals.pace.projectedDelta > 0
+          ? `Theo tốc độ hiện tại, cuối tháng có thể vượt ${visuals.pace.projectedDelta.toLocaleString("vi-VN")}đ.`
           : advice.summary;
+
+      const insights = advice.insights
+        .filter((x): x is NonNullable<typeof x> => Boolean(x))
+        .slice(0, 5)
+        .map((ins) => {
+          const action =
+            ins.tag === "group"
+              ? { actionLabel: "Mở nhóm chi tiêu", actionTo: "/groups" }
+              : ins.tag === "goal"
+                ? { actionLabel: "Xem mục tiêu", actionTo: "/goals" }
+                : ins.tag === "leak" || ins.tag === "receipt"
+                  ? { actionLabel: "Mở sổ chi", actionTo: "/expenses" }
+                  : { actionLabel: "Xem ngân sách", actionTo: "/budgets" };
+          return { ...ins, ...action };
+        });
+
       return {
         summary: headline,
+        insights,
         suggestions: [...new Set(advice.suggestions)]
           .filter((item) => item !== headline)
-          .slice(0, 2),
-        budgets: budget
-          ? [
-              {
-                ...budget,
-                categoryId: ids[budget.index],
-                categoryName: groups[budget.index].name,
-              },
-            ]
-          : [],
+          .slice(0, 3),
+        budgets: validBudgets,
+        visuals,
       };
     });
     return ok(result);
